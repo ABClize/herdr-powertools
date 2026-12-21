@@ -135,6 +135,8 @@ On Windows the optional online checks use Windows PowerShell to keep each comman
 
 **Antigravity.** Agent Usage runs `agy usage --json` and shows a separate limit and forecast for each model group. Agy Gemini comes first, then Agy Claude/GPT, then other groups by name. Each group uses its own latest live weekly and five-hour readings across machines. Groups at 0% in both windows still save history but stay hidden. If all groups are at 0%, you see Gemini or the first available group. One Agy switch controls all groups. Switching off online checks hides the built-in limits. Transcript collection works offline.
 
+**Burning now** shows one project list for all Agy groups. Agy transcripts give token counts but do not say which limit each reply used. The list shows tokens for the last hour and leaves out the hourly percentage.
+
 **Using different accounts across machines?** The built-in readers still choose readings across machines by agent. That selection cannot verify that every machine uses the same account. Explicit links apply to additional sources.
 
 ### Add a local quota source

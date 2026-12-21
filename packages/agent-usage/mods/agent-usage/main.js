@@ -205,6 +205,17 @@ function dashboardWeeks(snapshot, online) {
   return weeks;
 }
 
+// Agy transcripts identify the agent, but do not say which limit a reply used.
+// One project list spans all the adjacent Agy charts.
+function activityColumns(ids) {
+  const spans = new Map();
+  for (const id of ids) {
+    const agent = id.startsWith("agy:") ? "agy" : id;
+    spans.set(agent, (spans.get(agent) ?? 0) + 1);
+  }
+  return spans;
+}
+
 const windowName = (agent, w) => `${displayName(agent, w)} ${w?.month ? "month" : "week"}`;
 // "1,234 requests", "1 request".
 const requests = (n) => `${commas(n)} ${Math.round(n) === 1 ? "request" : "requests"}`;
@@ -773,7 +784,7 @@ export default class Usage extends View {
     for (const w of views) { for (const k of w.top ?? []) used.add(k); for (const [k] of w.pts ?? []) used.add(k); }
     for (const k of codexRows?.keys ?? []) used.add(k);
     for (const r of Object.values(ranges)) { for (const p of r.projects) used.add(p.key); for (const s of r.biggest) used.add(s.p); }
-    const burn = data.hasRecent ? burning(data.recent, BURNING_MOST, Object.keys(drawn)) : null;
+    const burn = data.hasRecent ? burning(data.recent, BURNING_MOST, activityColumns(Object.keys(drawn)).keys()) : null;
     for (const b of Object.values(burn ?? {})) for (const x of b.rows) used.add(x.p);
     const projects = {};
     for (const k of used) if (data.projects[k]) projects[k] = data.projects[k];
@@ -1570,20 +1581,22 @@ export default class Usage extends View {
     return el;
   }
 
-  // A line of words where a chart would be.
-  // The chart row: one column per weekly limit, side by side, of equal widths; when narrow, the
-  // limit in focus alone, with the switch.
+  // Show equal chart columns, or just the selected chart with a switch when narrow.
   charts(t, lay) {
-    const row = h_flex().flex_none().mt(14).mb(12).px(PAD).gap(CHART_GAP).items_start();
+    const row = h_flex().flex_none().gap(CHART_GAP).items_start();
     const list = this.weekly();
     const shown = lay.wide ? list : [list.includes(this.focused()) ? this.focused() : list[0]];
     const tabs = !lay.wide && list.length > 1;
     shown.forEach((agent, i) => row.child(this.column(t, agent, lay, tabs, i === shown.length - 1)));
-    return row;
+    const activity = h_flex().flex_none().gap(CHART_GAP).items_start();
+    for (const [agent, span] of activityColumns(shown)) {
+      // Include the gaps between the charts this list covers.
+      activity.child(this.side(t, agent, lay.burn).min_w(0).flex_grow(span).flex_basis((span - 1) * CHART_GAP));
+    }
+    return v_flex().flex_none().mt(14).mb(12).px(PAD).child(row).child(activity);
   }
 
-  // One weekly limit: its title (or the switch), its chart, its Burning now. `last`: the column
-  // at the right, which carries the note on breaks.
+  // The last chart carries the note on breaks.
   column(t, agent, lay, tabs, last) {
     const title = h_flex().flex_none().h(CHART_TITLE).mb(6).gap(8).items_center()
       .child(tabs ? this.switcher(t) : h_flex().min_w(0).gap(7).items_center().text_size(BODY).font_semibold()
@@ -1598,8 +1611,7 @@ export default class Usage extends View {
     }
     return v_flex().flex_1().min_w(0)
       .child(title)
-      .child(this.week(t, agent, lay.chart))
-      .child(this.side(t, agent, lay.burn));
+      .child(this.week(t, agent, lay.chart));
   }
 
   // An agent's weekly chart, `height` px tall and as wide as its column.
@@ -1758,7 +1770,7 @@ export default class Usage extends View {
     const el = v_flex().flex_none().h(burnH(lines)).pt(10);
     const head = h_flex().flex_none().h(20).gap(8).items_center()
       .child(div().text_size(BODY).font_semibold().child("Burning now"))
-      .child(div().text_size(LABEL).text_color(t.dim).child("last hour"))
+      .child(div().text_size(LABEL).text_color(t.dim).child(agent === "agy" ? "last hour · all Agy groups" : "last hour"))
       .child(div().flex_1());
     // What one percent of the limit costs at API prices, once there is enough to say; of
     // Copilot's, in its unit (its plan's, else what its calls were charged).
@@ -1778,6 +1790,7 @@ export default class Usage extends View {
     el.child(head);
     const recent = this.snap.recent;
     if (!recent) return el.child(div().h(ROW_H).text_size(BODY).text_color(t.dim).child("Needs a newer collector."));
+    if (agent === "agy" && !recent.agy) return el.child(div().h(ROW_H).text_size(BODY).text_color(t.dim).child("Refresh to see Agy activity."));
     return el.child(this.burning(t, agent, recent[agent] ?? { rows: [], more: 0, moreTok: 0 }));
   }
 
@@ -2512,7 +2525,10 @@ export default class Usage extends View {
     const r = this.snap?.recent;
     if (!r) return 1;
     let most = 1;
-    for (const agent of this.weekly()) { const b = r[agent]; if (b) most = Math.max(most, b.rows.length + (b.more > 0 ? 1 : 0)); }
+    for (const agent of activityColumns(this.weekly()).keys()) {
+      const b = r[agent];
+      if (b) most = Math.max(most, b.rows.length + (b.more > 0 ? 1 : 0));
+    }
     return most;
   }
 

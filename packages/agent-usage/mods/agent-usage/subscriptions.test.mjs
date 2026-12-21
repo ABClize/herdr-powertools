@@ -189,20 +189,69 @@ function panel(state, more = {}) {
   return mod;
 }
 
-function agyPanel(host = {}) {
+function agyPanel(host = {}, recent = []) {
   const agy = {
     gemini: { label: "Agy Gemini", at: now - 2000, week: { pct: 30, resets } },
     "3p": { label: "Agy Claude/GPT", at: now - 1000, week: { pct: 75, resets } },
   };
   const state = { [AGY_QUOTA_NETWORK]: true, "agent-usage.limits": { agy } };
-  const mod = panel(state, { exec: async () => ({ code: 0, stdout: JSON.stringify({ rows: [], limits: { agy } }) }), ...host });
+  const mod = panel(state, { exec: async () => ({ code: 0, stdout: JSON.stringify({ rows: [], recent, limits: { agy } }) }), ...host });
   return { state, mod };
+}
+
+function captureText(words) {
+  const node = new Proxy({}, { get: (_, method) => value => {
+    if (method === "child" && typeof value === "string") words.push(value);
+    return node;
+  } });
+  return () => node;
 }
 
 test("Agy dashboard checks retain the latest observation across groups", async () => {
   const { state, mod } = agyPanel();
   await mod.collect(events().cx);
   assert.equal(state[subscriptions.ONLINE_CHECKS].find(c => c.id === "agy").success, now - 1000);
+});
+
+test("Agy charts share one last-hour project list, including when switching groups", async () => {
+  const recent = [
+    { agent: "agy", project: "/work/code/demo", model: "gemini-4-neon-high", tok60: 10900, n60: 2, last: now },
+    { agent: "agy", project: "/work/code/demo", model: "unknown", tok60: 100, n60: 1, last: now },
+    { agent: "agy", project: "/work/code/second", tok60: 120, n60: 1, last: now },
+    { agent: "claude", project: "/work/code/demo", tok60: 900, n60: 1, last: now },
+  ];
+  const words = [];
+  const el = captureText(words);
+  const host = { div: el, h_flex: el, v_flex: el, agentIcon: el };
+  const { mod, state } = agyPanel(host, recent);
+  await mod.collect(events().cx);
+  assert.equal(mod.failed, null);
+  assert.equal(mod.burnLines(), 2);
+  assert.deepEqual(mod.snap.recent.agy.rows.map(x => x.tok60), [11000, 120]);
+  const stored = JSON.stringify(mod.snap);
+  const restored = panel(state, { ...host, home: () => "/fixture", readTextFile: async () => stored });
+  await restored.restore(events().cx);
+  for (const [view, focus] of [[mod, null], [restored, "agy:gemini"], [restored, "agy:3p"]]) {
+    view.week = view.switcher = el;
+    view.focus = focus;
+    words.length = 0;
+    view.charts({}, { wide: !focus, burn: view.burnLines() });
+    assert.deepEqual(words.filter(s => ["demo", "11k", "second", "120"].includes(s)), ["demo", "11k", "second", "120"]);
+    assert.ok(words.some(s => s.includes("all Agy groups")));
+    assert.ok(!words.some(s => s.includes("%/h") || s.includes("Nothing in the last hour")));
+  }
+});
+
+test("Agy distinguishes an older snapshot without a shared list from an idle hour", async () => {
+  const words = [], el = captureText(words);
+  const { mod } = agyPanel({ div: el, h_flex: el, v_flex: el });
+  await mod.collect(events().cx);
+  mod.side({}, "agy", 1);
+  assert.ok(words.includes("Nothing in the last hour."));
+  words.length = 0;
+  mod.snap.recent = { "agy:gemini": { rows: [] }, "agy:3p": { rows: [] } };
+  mod.side({}, "agy", 1);
+  assert.ok(words.includes("Refresh to see Agy activity."));
 });
 
 test("Agy charts with identical resets and sizes keep distinct usage curves", async () => {
@@ -220,13 +269,7 @@ test("Agy charts with identical resets and sizes keep distinct usage curves", as
 
 test("Agy fallback rows keep group labels after a failed collection without a snapshot", () => {
   const words = [];
-  const el = () => {
-    const node = new Proxy({}, { get: (_, method) => arg => {
-      if (method === "child" && typeof arg === "string") words.push(arg);
-      return node;
-    } });
-    return node;
-  };
+  const el = captureText(words);
   const { mod } = agyPanel({ DASHBOARD_LIMITS: "agent-usage.limits", theme: () => ({}),
     agentIcon: el, div: el, h_flex: el, v_flex: el });
   Object.assign(mod, { failed: "Collector unavailable", header: el, followSettings() {}, followCodex() {} });
