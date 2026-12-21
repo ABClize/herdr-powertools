@@ -19,6 +19,16 @@ function widget(state, host = {}) {
   return { mod, cx, settle };
 }
 
+test("Agy sidebar checks report the newest group observation, not the poll start", async () => {
+  const state = { [AGY_QUOTA_NETWORK]: true };
+  const now = Date.now();
+  const agy = { gemini: { label: "Agy Gemini", at: now - 1000, week: { pct: 10, resets: now + WEEK_MS } },
+    "3p": { label: "Agy Claude/GPT", at: now - 2000, week: { pct: 50, resets: now + WEEK_MS } } };
+  const { mod } = widget(state, { exec: async () => ({ code: 0, stdout: JSON.stringify({ limits: { agy } }) }) });
+  await mod.readAgy();
+  assert.equal(state[ONLINE_CHECKS].find(c => c.id === "agy").success, agy.gemini.at);
+});
+
 test("online polls require each opt-in, respect the five-minute cadence and refresh on demand", async () => {
   let now = Date.now();
   const state = { "agent-usage.claude": false, "agent-usage.codex": false };
@@ -28,7 +38,7 @@ test("online polls require each opt-in, respect the five-minute cadence and refr
     exec: async (cmd, args) => {
       assert.equal(cmd, "node");
       calls.push(args.slice(1).join(" "));
-      const agy = { at: now, week: { pct: 10, resets: now + WEEK_MS } };
+      const agy = { gemini: { label: "Agy Gemini", at: now, week: { pct: 10, resets: now + WEEK_MS } } };
       return { code: 0, stdout: JSON.stringify({ limits: args.includes("--agy-limits") ? { agy } : {} }) };
     },
   });
@@ -39,7 +49,7 @@ test("online polls require each opt-in, respect the five-minute cadence and refr
   mod.render(cx);
   await settle();
   assert.deepEqual(calls.splice(0), [local, agy]);
-  assert.equal(mod.shown[0].agent, "agy");
+  assert.equal(mod.shown[0].agent, "agy:gemini");
   state[COPILOT_QUOTA_NETWORK] = true;
   mod.render(cx);
   await settle();
@@ -61,7 +71,7 @@ test("online polls require each opt-in, respect the five-minute cadence and refr
 
 test("revoking Agy permission hides its snapshot and ignores an in-flight reply", async () => {
   const now = Date.now(), week = { at: now, pct: 75, resets: now + WEEK_MS };
-  const state = { [AGY_QUOTA_NETWORK]: true, [dashboard]: { at: now, agy: week },
+  const state = { [AGY_QUOTA_NETWORK]: true, [dashboard]: { at: now, agy: { gemini: { label: "Agy Gemini", at: now, week } } },
     "agent-usage.claude": false, "agent-usage.codex": false, "agent-usage.copilot": false };
   const { mod, cx, settle } = widget(state);
   let release;
@@ -72,7 +82,7 @@ test("revoking Agy permission hides its snapshot and ignores an in-flight reply"
   state[AGY_QUOTA_NETWORK] = false;
   assert.deepEqual(mod.render(cx), []);
   await settle();
-  release({ ...week, pct: 80 });
+  release({ gemini: { label: "Agy Gemini", at: now, week: { ...week, pct: 80 } } });
   await pending;
   assert.deepEqual(mod.render(cx), []);
   assert.equal(mod.agy, null);
@@ -233,18 +243,18 @@ test("a pending Agy poll keeps its newer week when a dashboard with a live short
   let finish;
   mod.readAgy = () => new Promise(resolve => { finish = resolve; });
   const pending = mod.look(cx, true, true);
-  state[dashboard] = { at: now + 10, agy: { at: now - 3000, pct: 35, resets: now + WEEK_MS,
-    shortAt: now - 500, fiveHour: { pct: 11, resets: now + HOUR_MS }, shortMachine: "other" } };
-  finish({ at: now, pct: 56, resets: now + WEEK_MS });
+  state[dashboard] = { at: now + 10, agy: { gemini: { label: "Agy Gemini", at: now - 3000, week: { pct: 35, resets: now + WEEK_MS },
+    shortAt: now - 500, fiveHour: { pct: 11, resets: now + HOUR_MS }, shortMachine: "other" } } };
+  finish({ gemini: { label: "Agy Gemini", at: now, week: { pct: 56, resets: now + WEEK_MS } } });
   await pending;
-  assert.equal(mod.agy.pct, 56);
-  assert.equal(mod.agy.at, now);
-  assert.equal(mod.agy.fiveHour.pct, 11);
-  assert.equal(mod.agy.shortAt, now - 500);
-  assert.equal(mod.agy.shortMachine, "other");
-  state[dashboard] = { at: now + 20, agy: { at: now - 1000, pct: 15, resets: now + WEEK_MS } };
+  assert.equal(mod.agy.gemini.week.pct, 56);
+  assert.equal(mod.agy.gemini.at, now);
+  assert.equal(mod.agy.gemini.fiveHour.pct, 11);
+  assert.equal(mod.agy.gemini.shortAt, now - 500);
+  assert.equal(mod.agy.gemini.shortMachine, "other");
+  state[dashboard] = { at: now + 20, agy: { gemini: { label: "Agy Gemini", at: now - 1000, week: { pct: 15, resets: now + WEEK_MS } } } };
   mod.render(cx);
-  assert.equal(mod.agy.pct, 56);
+  assert.equal(mod.agy.gemini.week.pct, 56);
 });
 
 test("Copilot cache scan time orders overlapping cache reads and deletions independently of quota age", () => {
@@ -296,14 +306,14 @@ test("an older dashboard result leaves the next Agy poll due five minutes after 
   mod.readLimits = async () => ({ limits: {} });
   mod.readAgy = async () => {
     checks++;
-    return { at: now, pct: 42, resets: now + WEEK_MS, fiveHour: { pct: 15, resets: now + HOUR_MS } };
+    return { gemini: { label: "Agy Gemini", at: now, week: { pct: 42, resets: now + WEEK_MS }, fiveHour: { pct: 15, resets: now + HOUR_MS } } };
   };
   await mod.look(cx, false);
   const first = now;
   now += 60_000;
-  state[dashboard] = { at: now, agy: { ...mod.agy, at: first - 1, shortAt: first - 1, pct: 12 } };
+  state[dashboard] = { at: now, agy: { gemini: { ...mod.agy.gemini, at: first - 1, shortAt: first - 1, week: { pct: 12, resets: now + WEEK_MS } } } };
   await mod.look(cx, false);
-  assert.equal(mod.agy.pct, 42);
+  assert.equal(mod.agy.gemini.week.pct, 42);
   assert.equal(checks, 1);
   now += 240_000;
   await mod.look(cx, false);

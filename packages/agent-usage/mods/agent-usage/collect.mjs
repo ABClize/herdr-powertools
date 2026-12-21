@@ -56,7 +56,7 @@
 //             rate_limits (primary, secondary, plan) and, for its weekly window, the reading, the
 //             hourly trail, recent samples and its restarts (week: { pct, resets, trail, samples, restarts },
 //             codexTrail) and the earlier weeks' peaks (weeks)
-//             agy: optional Antigravity five-hour and weekly windows
+//             agy: optional Antigravity five-hour and weekly windows by model group
 //             codexOnline: optional five-hour and weekly account windows, separate from sessions
 //             copilotOnline: optional CLI snapshot, isolated from the cache and its history
 //   cacheAt   local Copilot cache scan time, including scans that find no entry
@@ -911,41 +911,44 @@ function agyUsage(cmd) {
 function parseAgyLimits(doc, now) {
   const groups = doc?.command?.data?.groups;
   if (!Array.isArray(groups) || (typeof doc.status === 'string' && /^(error|failed|failure)$/i.test(doc.status))) return null;
-  let bestWeek = null, bestFive = null, group, bucket;
-  // Model groups can have separate budgets. Prefer a live window to an already expired
-  // one, then the highest usage among live groups. Never sum their percentages.
+  const readings = Object.create(null);
+  const identity = x => [x?.id, x?.name].find(v => Number.isSafeInteger(v) || (typeof v === 'string' && v.length));
   const pick = (old, next) => {
     if (!old) return next;
     if (next.resets <= now || old.resets <= now) return next.resets > old.resets ? next : old;
     return next.pct > old.pct ? next : old;
   };
   for (const g of groups) {
-    for (const b of Array.isArray(g?.buckets) ? g.buckets : []) {
+    if (!Array.isArray(g?.buckets)) continue;
+    const id = g.buckets.find(b => typeof b?.id === 'string' && b.id.lastIndexOf('-') > 0)?.id;
+    const key = id ? id.slice(0, id.lastIndexOf('-')) : g.name;
+    if (!key) continue;
+    let bestWeek = null, bestFive = null, bucket;
+    for (const b of g.buckets) {
       if (!Number.isFinite(b?.remaining_fraction) || b.remaining_fraction < 0 || b.remaining_fraction > 1) continue;
       const resets = typeof b.reset_time === 'string' ? Date.parse(b.reset_time) : NaN;
       if (!Number.isFinite(resets)) continue;
       const pct = Math.round((1 - b.remaining_fraction) * 10000) / 100;
       if (b.window === 'weekly') {
         const next = { pct, resets };
-        if (pick(bestWeek, next) === next) { bestWeek = next; group = g; bucket = b; }
+        if (pick(bestWeek, next) === next) { bestWeek = next; bucket = b; }
       }
       else if (b.window === '5h') bestFive = pick(bestFive, { pct, resets });
     }
+    if (!bestWeek && !bestFive) continue;
+    // Preserve the pre-grouping hash so a saved live trail can be matched exactly.
+    const ids = [identity(g), identity(bucket)];
+    readings[key] = {
+      [AGY_BUCKET]: bestWeek && ids.some(v => v !== undefined)
+        ? createHash('sha256').update(JSON.stringify([...ids, bestWeek.resets])).digest('hex') : null,
+      label: key === 'gemini' ? 'Agy Gemini' : key === '3p' ? 'Agy Claude/GPT' : `Agy ${g.name ?? key}`,
+      at: now,
+      fiveHour: bestFive,
+      week: bestWeek ? { ...bestWeek, samples: [], trail: [], restarts: [] } : null,
+      weeks: [],
+    };
   }
-  if (!bestWeek && !bestFive) return null;
-  // Neither array position nor reset time alone identifies a model group's budget.
-  // Keep opaque keys only. Without a stable identifier, show this reading on its own.
-  const identity = x => [x?.id, x?.name].find(v => Number.isSafeInteger(v) || (typeof v === 'string' && v.length));
-  const ids = [identity(group), identity(bucket)];
-  const key = ids.some(id => id !== undefined)
-    ? createHash('sha256').update(JSON.stringify([...ids, bestWeek.resets])).digest('hex') : null;
-  return {
-    [AGY_BUCKET]: key,
-    at: now,
-    fiveHour: bestFive,
-    week: bestWeek ? { ...bestWeek, samples: [], trail: [], restarts: [] } : null,
-    weeks: [],
-  };
+  return Object.keys(readings).length ? readings : null;
 }
 
 async function agyLimits(home, now, customHome) {
@@ -3145,12 +3148,35 @@ function sampledWeek(weeks, samples, reading, now) {
   for (const k of Object.keys(samples)) if (!weeks[k] || k !== key) delete samples[k];
 }
 
-// Keep a trail for each live Agy bucket that has led the week, even when two
-// groups reset together. Earlier weeks show just the highest peak per reset.
-// Legacy agyWeeks and agySamples have no bucket identity. Never seed a live
-// reading from them, but keep the peaks when their windows end.
-function agyHistory(l, reading, now) {
-  const weeks = l.agyWeeks ??= {}, buckets = l.agyBuckets ??= {};
+function agyHistory(l, readings, now) {
+  // Old peaks by reset alone could mix groups. Only the opaque bucket hash
+  // identifies a particular group's live trail, even when resets coincide.
+  const legacy = Object.values(l.agyBuckets ?? {}).some(b => typeof b?.resets === 'number')
+    || Object.values(l.agyWeeks ?? {}).some(Array.isArray);
+  const old = legacy ? l.agyBuckets : null;
+  if (legacy) {
+    l.agyWeeks = {};
+    l.agySamples = {};
+    l.agyBuckets = {};
+  }
+  const group = (map, key) => {
+    if (!Object.hasOwn(map, key)) Object.defineProperty(map, key, { value: {}, enumerable: true });
+    return map[key];
+  };
+  for (const [key, reading] of Object.entries(readings)) {
+    const weeks = group(l.agyWeeks ??= {}, key);
+    const samples = group(l.agySamples ??= {}, key);
+    const buckets = group(l.agyBuckets ??= {}, key);
+    const hash = reading[AGY_BUCKET];
+    if (hash && old?.[hash]) {
+      const saved = buckets[hash] = old[hash];
+      weeks[saved.resets] = saved.trail;
+    }
+    agyGroupHistory(weeks, samples, buckets, reading, now);
+  }
+}
+
+function agyGroupHistory(weeks, samples, buckets, reading, now) {
   const { week, at } = reading;
   const key = week ? String(week.resets) : null;
   if (week && week.resets > now) {
@@ -3160,13 +3186,14 @@ function agyHistory(l, reading, now) {
       const old = buckets[id];
       if (!old || old.at <= at) {
         buckets[id] = { at, resets: week.resets, ...sampledTrail(old?.trail, old?.samples, reading, now) };
+        samples[key] = buckets[id].samples;
       }
     }
   }
   for (const id of Object.keys(buckets)) if (buckets[id].resets <= now) delete buckets[id];
   for (const id of Object.keys(buckets).sort((a, b) => buckets[b].at - buckets[a].at).slice(AGY_BUCKETS)) delete buckets[id];
   reading.weeks = priorWeeks(weeks, key, now);
-  if (l.agySamples) for (const k of Object.keys(l.agySamples)) if (!weeks[k] || Number(k) <= now) delete l.agySamples[k];
+  for (const k of Object.keys(samples)) if (!weeks[k] || Number(k) <= now) delete samples[k];
 }
 
 function extraWeeks(l, agy, quotas, now) {

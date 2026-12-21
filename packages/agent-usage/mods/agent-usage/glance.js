@@ -86,6 +86,17 @@ function snapshotWeek(w) {
   return w?.at != null ? { at: w.at, shortAt: w.shortAt, weekMachine: w.weekMachine, shortMachine: w.shortMachine, pct: w.pct ?? null, resets: w.end ?? w.stale ?? null, samples: w.samples ?? [], fiveHour: w.fiveHour ?? null } : null;
 }
 
+function snapshotAgy(groups) {
+  if (!groups) return null;
+  const entries = [];
+  for (const [key, w] of Object.entries(groups)) {
+    if (!w?.label || w.at == null) continue;
+    const { pct, resets, samples, ...other } = snapshotWeek(w);
+    entries.push([key, { ...other, label: w.label, week: resets ? { pct, resets, samples } : null }]);
+  }
+  return entries.length ? Object.fromEntries(entries) : null;
+}
+
 function compactQuotas(files) {
   // Shared state is read on every draw. Keep the recent burst samples but leave full
   // weekly trails and previous windows in the dialog.
@@ -98,7 +109,7 @@ function compactQuotas(files) {
 function snapshotLimits(s) {
   const quotas = compactQuotas(s.quotas);
   return { at: s.at, agents: s.agents, scanAt: s.scanAt, cacheAt: s.cacheAt, claude: snapshotWeek(s.weeks.claude), codex: snapshotCodex(s),
-    copilot: snapshotCopilot(s), agy: snapshotWeek(s.weeks.agy), quotas, quotasAt: s.quotasAt, online: s.online ?? [] };
+    copilot: snapshotCopilot(s), agy: snapshotAgy(s.weeks.agy), quotas, quotasAt: s.quotasAt, online: s.online ?? [] };
 }
 
 export function publishLimits(s) {
@@ -196,14 +207,15 @@ export default class Glance {
 
   acceptAgy(reading, now) {
     if (!reading) return;
-    const windows = r => r && { ...r, week: r.resets ? { pct: r.pct, resets: r.resets, samples: r.samples } : null };
-    const incoming = windows(reading);
-    const merged = mergeAgy(windows(this.agy), incoming, now);
-    if (!merged) return;
-    const { week, at, fiveHour, shortAt, weekMachine, shortMachine } = merged;
-    this.agy = { ...week, at, fiveHour, shortAt, weekMachine, shortMachine };
+    this.agy = mergeAgy(this.agy, reading, now);
     // Only an observation that won its window can postpone a local poll.
-    return Math.max(week && week === incoming.week ? at : 0, fiveHour && fiveHour === incoming.fiveHour ? shortAt : 0);
+    let observed = 0;
+    for (const [key, incoming] of Object.entries(reading)) {
+      const r = this.agy[key];
+      if (r?.week && r.week === incoming.week) observed = Math.max(observed, r.at);
+      if (r?.fiveHour && r.fiveHour === incoming.fiveHour) observed = Math.max(observed, r.shortAt);
+    }
+    return observed;
   }
 
   syncDashboard(now) {
@@ -399,14 +411,12 @@ export default class Glance {
     try {
       const r = await runLocal(["--agy-limits", "--agy-quota-network"], ONLINE_TIMEOUT);
       const a = r.code === 0 ? JSON.parse(r.stdout)?.limits?.agy : null;
-      if (a?.week?.pct != null || a?.fiveHour?.pct != null) {
-        reading = { pct: a.week?.pct ?? null, resets: a.week?.resets ?? null, samples: a.week?.samples ?? [], fiveHour: a.fiveHour ?? null, at: a.at };
-      }
+      if (a) reading = a;
     } catch {} finally { if (usageOn()) finish(reading); }
     if (!usageOn()) return null;
     if (reading) return reading;
     if (this.agy) return this.agy;
-    try { return snapshotWeek(JSON.parse(await readTextFile(SNAPSHOT()))?.weeks?.agy); } catch { return null; }
+    try { return snapshotAgy(JSON.parse(await readTextFile(SNAPSHOT()))?.weeks?.agy); } catch { return null; }
   }
 
   // Retain user heights. Besides the original 62/84 px presets, only resize from a height
@@ -520,7 +530,7 @@ export default class Glance {
 
     const mono = MONO();
     const preview = (row, x) => row.id(`usage-row-${x.agent}`)
-      .when(width < 250 || Boolean(x.source) || x.agent.startsWith("q:"), (d) => d.tooltip(this.tip(x)))
+      .when(width < 250 || Boolean(x.source) || x.agent.startsWith("q:") || x.agent.startsWith("agy:"), (d) => d.tooltip(this.tip(x)))
       .on_hover((over, cx) => {
         if (!over && this.hoverAgent !== x.agent) return;
         this.hoverAgent = over ? x.agent : null;

@@ -221,7 +221,7 @@ export function prepare(docs, now, rules = {}, prices = {}) {
     for (const id of QUOTA_AGENT_IDS) {
       const reading = doc.limits?.[id];
       if (id === "agy" && reading) {
-        limits[id] = mergeAgy(limits[id], { ...reading, weekMachine: machine, shortMachine: machine }, now);
+        limits[id] = mergeAgy(limits[id], reading, now, machine);
       } else if (reading && (!limits[id] || reading.at > limits[id].at)) {
         limits[id] = id === "copilot" ? { ...reading, cacheMachine: machine } : reading;
       }
@@ -416,7 +416,7 @@ export function weekView(data, now, agent = "claude") {
   const month = agent === "copilot";
   const lim = data[agent];
   const week = month ? lim?.month : lim?.week;
-  const origin = agent === "agy" ? { shortAt: lim?.shortAt, weekMachine: lim?.weekMachine, shortMachine: lim?.shortMachine } : {};
+  const origin = agent === "agy" && lim ? { label: lim.label, shortAt: lim.shortAt, weekMachine: lim.weekMachine, shortMachine: lim.shortMachine } : {};
   const SLOT = month ? DAY_MS : HOUR_MS;
   const len = month ? (week?.resets && week?.start && week.start < week.resets ? week.resets - week.start : 30 * DAY_MS) : WEEK_MS;
   const days = month ? MONTH_MAX_DAYS : undefined;

@@ -179,7 +179,22 @@ function freshest(rows, key, now) {
 
 // Agy can return only one window on a machine. Compare each window with
 // its own timestamp, including when merging a previous merged result.
-export function mergeAgy(a, b, now) {
+export function mergeAgy(previous, incoming, now, machine) {
+  // A pre-grouping snapshot is one reading with its windows at the top, not a map of groups.
+  // It is ignored on either side.
+  // A group named "week" is still a group: it has a label, a legacy window does not.
+  const single = x => !!x && ["week", "fiveHour", "weeks"].some(k => Object.hasOwn(x, k) && !x[k]?.label);
+  const groups = single(previous) ? {} : { ...previous };
+  for (const [key, reading] of Object.entries(single(incoming) ? {} : incoming ?? {})) {
+    if (!reading?.label) continue;
+    const next = machine === undefined ? reading : { ...reading, weekMachine: machine, shortMachine: machine };
+    const merged = mergeAgyGroup(groups[key], next, now);
+    if (merged) Object.defineProperty(groups, key, { value: merged, enumerable: true });
+  }
+  return groups;
+}
+
+function mergeAgyGroup(a, b, now) {
   const rows = [a, b].filter(Boolean);
   const week = freshest(rows, "week", now), short = freshest(rows, "fiveHour", now);
   if (!week && !short) return null;
@@ -187,6 +202,16 @@ export function mergeAgy(a, b, now) {
   return { ...(week ?? short), at: week?.at ?? shortAt, week: week?.week ?? null,
     fiveHour: short?.fiveHour ?? null, shortAt,
     weekMachine: week?.weekMachine, shortMachine: short?.shortMachine };
+}
+
+// Both the dashboard's week views and the collector's readings retain idle groups.
+export function visibleAgy(groups) {
+  const rank = key => key === "gemini" || key === "Gemini Models" ? 0
+    : key === "3p" || key === "Claude and GPT models" ? 1 : 2;
+  const ordered = Object.entries(groups).filter(([, r]) => r?.label)
+    .sort(([a, x], [b, y]) => rank(a) - rank(b) || x.label.localeCompare(y.label));
+  const used = ordered.filter(([, r]) => (r.week?.pct ?? r.pct) > 0 || r.fiveHour?.pct > 0);
+  return used.length ? used : ordered.slice(0, 1);
 }
 
 // Codex may report the same duration in both slots during a reset.
@@ -203,7 +228,11 @@ export function subscriptionReadings(native, quotas = [], prefs = {}, now = Date
   const groups = new Map();
   for (const { id } of QUOTA_AGENTS) {
     const r = native[id];
-    if (r && (id !== "agy" || prefs.online)) groups.set(id, [r]);
+    if (!r) continue;
+    if (id !== "agy") groups.set(id, [r]);
+    else if (prefs.online && !hidden.agy) {
+      for (const [key, reading] of visibleAgy(r)) groups.set(`agy:${key}`, [reading]);
+    }
   }
   for (const q of quotas) {
     const key = quotaId(q);
@@ -215,7 +244,7 @@ export function subscriptionReadings(native, quotas = [], prefs = {}, now = Date
   const out = [];
   for (const [id, rows] of groups) {
     if (hidden[id] === true) continue;
-    const name = subscriptionName(id, masked);
+    const name = id.startsWith("agy:") ? rows[0].label : subscriptionName(id, masked);
     if (rows.length === 1 && !rows[0].source) {
       out.push({ ...rows[0], id, name });
       continue;
@@ -280,7 +309,7 @@ export function pollReadings(claude, codex, now, copilot, agy, quotas, prefs, on
   const shorts = codex?.shorts ?? (codex?.short ? [codex.short] : []);
   const five = codexFiveHour(shorts, now);
   const native = {
-    claude: weekly(claude), copilot, agy: weekly(agy),
+    claude: weekly(claude), copilot, agy,
     codex: codex && { at: codex.week?.at ?? codex.at, week: codex.week, fiveHour: five, shortAt: five?.at ?? codex.at },
   };
   const rows = subscriptionReadings(native, [...quotas, ...(prefs?.codexSources ?? [])], prefs, now);
@@ -396,7 +425,14 @@ export function beginCheck(shared, setShared, id, host = null) {
     const current = list.find(matches);
     if (current?.started !== started) return false;
     const ok = Boolean(reading);
-    const done = { ...entry, ok, success: ok ? reading.at ?? started : entry.success };
+    let at = reading?.at;
+    if (ok && id === "agy") {
+      at = undefined;
+      for (const group of Object.values(reading)) {
+        if (Number.isFinite(group.at) && (at == null || group.at > at)) at = group.at;
+      }
+    }
+    const done = { ...entry, ok, success: ok ? at ?? started : entry.success };
     setShared(ONLINE_CHECKS, list.map(c => matches(c) ? done : c));
     return true;
   };

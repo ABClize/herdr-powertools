@@ -189,9 +189,63 @@ function panel(state, more = {}) {
   return mod;
 }
 
+function agyPanel(host = {}) {
+  const agy = {
+    gemini: { label: "Agy Gemini", at: now - 2000, week: { pct: 30, resets } },
+    "3p": { label: "Agy Claude/GPT", at: now - 1000, week: { pct: 75, resets } },
+  };
+  const state = { [AGY_QUOTA_NETWORK]: true, "agent-usage.limits": { agy } };
+  const mod = panel(state, { exec: async () => ({ code: 0, stdout: JSON.stringify({ rows: [], limits: { agy } }) }), ...host });
+  return { state, mod };
+}
+
+test("Agy dashboard checks retain the latest observation across groups", async () => {
+  const { state, mod } = agyPanel();
+  await mod.collect(events().cx);
+  assert.equal(state[subscriptions.ONLINE_CHECKS].find(c => c.id === "agy").success, now - 1000);
+});
+
+test("Agy charts with identical resets and sizes keep distinct usage curves", async () => {
+  const node = new Proxy({}, { get: () => () => node });
+  const { mod } = agyPanel({ div: () => node });
+  await mod.collect(events().cx);
+  const size = { width: 420, height: 180 };
+  mod.sizes = { "agy:gemini": size, "agy:3p": size };
+  mod.wanted = new Map();
+  mod.chartShapes = w => w.tops.at(-1).at(-1);
+  mod.week({}, "agy:gemini", size.height);
+  mod.week({}, "agy:3p", size.height);
+  assert.deepEqual([...mod.wanted.values()].map(build => build()), [30, 75]);
+});
+
+test("Agy fallback rows keep group labels after a failed collection without a snapshot", () => {
+  const words = [];
+  const el = () => {
+    const node = new Proxy({}, { get: (_, method) => arg => {
+      if (method === "child" && typeof arg === "string") words.push(arg);
+      return node;
+    } });
+    return node;
+  };
+  const { mod } = agyPanel({ DASHBOARD_LIMITS: "agent-usage.limits", theme: () => ({}),
+    agentIcon: el, div: el, h_flex: el, v_flex: el });
+  Object.assign(mod, { failed: "Collector unavailable", header: el, followSettings() {}, followCodex() {} });
+  mod.draw(events().cx);
+  assert.deepEqual(words.filter(w => /^agy[: ]/i.test(w)), ["Agy Gemini", "Agy Claude/GPT"]);
+});
+
+test("Agy name-keyed groups retain Gemini priority and identity with or without usage", () => {
+  const group = label => ({ label: `Agy ${label}`, at: now, week: { pct: 20, resets } });
+  const agy = Object.fromEntries(["Alpha", "Claude and GPT models", "Gemini Models"].map(key => [key, group(key)]));
+  const ids = () => subscriptionReadings({ agy }, [], { online: true }, now).map(r => r.id);
+  assert.deepEqual(ids(), ["agy:Gemini Models", "agy:Claude and GPT models", "agy:Alpha"]);
+  for (const r of Object.values(agy)) r.week.pct = 0;
+  assert.deepEqual(ids(), ["agy:Gemini Models"]);
+});
+
 test("online permissions are independent, revocable and gated by the agent on every machine", async () => {
   const calls = [], state = {};
-  const doc = { rows: [], limits: { agy: claude }, quotas: [pi] };
+  const doc = { rows: [], limits: { agy: { "3p": { label: "Agy Claude/GPT", at: now, week: { pct: 100, resets } }, gemini: { ...claude, label: "Agy Gemini" } } }, quotas: [pi] };
   const answer = { code: 0, stdout: JSON.stringify(doc) };
   const mod = panel(state, { machines: () => [{ name: "test", layout: "ready" }],
     exec: async (_cmd, args) => { calls.push(args.slice(1)); return answer; },
@@ -205,9 +259,12 @@ test("online permissions are independent, revocable and gated by the agent on ev
   assert.deepEqual(Array.from(mod.weekly()), [id]);
   state[AGY_QUOTA_NETWORK] = true;
   await collect(["--agy-quota-network"]);
-  assert.deepEqual(Array.from(mod.weekly()), ["agy", id]);
-  assert.equal(mod.reading().rulers.find(x => x.agent === "agy" && !x.week).block.pct, 10);
+  assert.deepEqual(Array.from(mod.weekly()), ["agy:gemini", "agy:3p", id]);
+  assert.equal(mod.reading().rulers.find(x => x.agent === "agy:gemini" && !x.week).block.pct, 10);
   assert.equal(mod.earlierGroups().length, 1);
+  const alerts = mod.reading().verdicts.filter(v => v.agent.startsWith("agy:"));
+  assert.match(alerts[0].one, /^Agy Gemini /);
+  assert.equal(alerts[1].one, "Agy Claude/GPT's week is dry.");
   state[AGY_QUOTA_NETWORK] = false;
   assert.deepEqual(Array.from(mod.weekly()), [id]);
   assert.equal(mod.earlierGroups().length, 0);
@@ -663,17 +720,17 @@ test("no charts or forecast space with hidden or short-only limits, and one way 
 });
 
 test("Agy keeps separate live windows and timestamps when another machine has only a partial reading", () => {
-  const data = (machine, agy) => ({ machine, doc: { rows: [], limits: { agy } } });
+  const data = (machine, agy) => ({ machine, doc: { rows: [], limits: { agy: { gemini: { label: "Agy Gemini", ...agy } } } } });
   const a = data("one", { at: now - 10_000, week: { pct: 12, resets }, fiveHour: { pct: 9, resets: now - 1 } });
   const b = data("two", { at: now - 5000, fiveHour: { pct: 77, resets: now + HOUR_MS } });
   const expired = data(null, { at: now, week: { pct: 100, resets: now - 50 }, fiveHour: { pct: 100, resets: now - 20 } });
   for (const docs of [[a, b, expired], [expired, b, a]]) {
     const merged = reduce.prepare(docs, now);
-    const w = reduce.weekView(merged, now, "agy");
+    const w = reduce.weekView({ rows: [], agy: merged.agy.gemini }, now, "agy");
     assert.deepEqual([w.pct, w.at, w.weekMachine], [12, now - 10_000, "one"]);
     assert.deepEqual([w.fiveHour.pct, w.shortAt, w.shortMachine], [77, now - 5000, "two"]);
     const newer = data(null, { at: now, week: { pct: 31, resets }, fiveHour: { pct: 5, resets: now + HOUR_MS } });
-    const updated = reduce.prepare([...docs, newer], now).agy;
+    const updated = reduce.prepare([...docs, newer], now).agy.gemini;
     assert.deepEqual([updated.week.pct, updated.fiveHour.pct, updated.at, updated.shortAt], [31, 5, now, now]);
   }
 });
@@ -1020,4 +1077,16 @@ test("a monthly chart and its ruler agree when an online reading precedes the mo
   const b = mod.reading().rulers[0].block;
   assert.equal(b.start, start);
   assert.deepEqual(w.pace, b.pace);
+});
+
+test("a pre-grouping Agy snapshot never becomes a group, as the old or the new reading", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const old = { at: now - 1000, week: { pct: 50, resets: now + 9e8 }, fiveHour: { pct: 10, resets: now + 9e6 } };
+  const gemini = { gemini: { label: "Agy Gemini", at: now, week: { pct: 5, resets: now + 9e8 }, fiveHour: null } };
+  assert.deepEqual(Object.keys(subscriptions.mergeAgy({}, old, now)), []);
+  assert.deepEqual(Object.keys(subscriptions.mergeAgy(old, gemini, now)), ["gemini"]);
+  // A group that Agy happens to name like a legacy window is still a group.
+  const week = { week: { ...gemini.gemini, label: "Agy week" } };
+  assert.deepEqual(Object.keys(subscriptions.mergeAgy(gemini, week, now)).sort(), ["gemini", "week"]);
+  assert.deepEqual(Object.keys(subscriptions.mergeAgy(week, gemini, now)).sort(), ["gemini", "week"]);
 });

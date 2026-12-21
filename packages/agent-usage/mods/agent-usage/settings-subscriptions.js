@@ -166,8 +166,8 @@ export function subscriptionSettings(view, t, cx) {
     : "Hidden limits still update. Online checks run here and on connected machines. They’re off by default.",
     controls([setupLink("claude", "Set up Claude"), setupLink("pi", "Set up Pi")]));
   for (const a of QUOTA_AGENTS) {
-    const reading = readings.find(r => r.id === a.id);
-    const resets = [reading?.week, reading?.fiveHour, ...(reading?.shorts ?? []), reading, ...Object.values(reading?.free ?? {})]
+    const matches = readings.filter(r => a.id === "agy" ? r.id.startsWith("agy:") : r.id === a.id);
+    const resets = matches.flatMap(r => [r.week, r.fiveHour, ...(r.shorts ?? []), r, ...Object.values(r.free ?? {})])
       .map(r => r?.resets).filter(Boolean);
     const expired = resets.length && resets.every(time => time <= now);
     const online = ONLINE_QUOTAS.find(q => q.id === a.id);
@@ -178,7 +178,7 @@ export function subscriptionSettings(view, t, cx) {
       const { key, name } = online;
       const allowed = shared(key) === true;
       if (enabled && a.id === "codex") detail = "Sessions offline or ChatGPT via Codex CLI.";
-      if (enabled && a.id === "agy" && !allowed) detail = "Limits require an online check. Usage works offline.";
+      if (enabled && a.id === "agy") detail = allowed ? "Show controls all Agy model groups." : "Limits require an online check. Usage works offline.";
       if (enabled && a.id === "copilot" && cache?.at) {
         detail = `${cacheTarget ? "Cache" : "Session reading"} · ${hostName(cache.cacheMachine, prefs.masked)}`;
       }
