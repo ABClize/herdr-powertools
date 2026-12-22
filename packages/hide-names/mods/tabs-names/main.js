@@ -9,7 +9,8 @@ import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarM
 import { tabInfo } from "./tab-info.js";
 // names: panel buttons in toolbar order.
 import { panelTools } from "./panels.js";
-import WorkspaceMenu, { newTerminal } from "./workspace-menu.js";
+import WorkspaceMenu from "./workspace-menu.js";
+import { newTerminal } from "./project-tab.js";
 
 
 const TAB_HEIGHT = 35;

@@ -1,5 +1,6 @@
 // Adapted from Herdr 0.1.21 new-menu (Apache-2.0). Start terminals and
-// agents in the configured space folder, independent of the focused shell.
+// agents in the project shown by Spaces.
+import { newTerminal } from "./project-tab.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared } from "herdr";
@@ -18,12 +19,6 @@ export function installedAgents(agents) {
 }
 
 const KNOWN = "new-menu.agents";
-
-export function newTerminal(space, argv) {
-  const args = space ? { space: space.id, folder: space.folder } : {};
-  if (argv) args.argv = argv;
-  run("tab.new", args);
-}
 
 function shortcut(name) {
   const k = keys().find(b => b.section === "global" && b.action === name);

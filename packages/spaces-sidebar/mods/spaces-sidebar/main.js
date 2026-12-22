@@ -774,7 +774,12 @@ export default class Spaces extends View {
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => Boolean(r.g?.linked && mains.has(r.g.repo));
     const keys = {};
-    for (const r of list) keys[r.w.id] = r.known ? this.projectKey(r.w, loc(r.w)) : null;
+    const folders = {};
+    for (const { w, known } of list) {
+      keys[w.id] = known ? this.projectKey(w, loc(w)) : null;
+      if (known) folders[w.id] = this.projectFolder(loc(w));
+    }
+    this.projectFolders = folders;
     this.keys = keys;
     this.stackMap = {};
     if (this.stackTimer && stacks.enabled()) {
@@ -1004,6 +1009,13 @@ export default class Spaces extends View {
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
     const top = this.arrange();
+    // A cd invalidates the old root until the sidebar identifies the new project.
+    // Only publish changes: setShared redraws every mod.
+    const snapshot = JSON.stringify(this.projectFolders);
+    if (snapshot !== this.publishedFolders) {
+      this.publishedFolders = snapshot;
+      setShared("spaces.projectFolders", this.projectFolders);
+    }
     // Hide names: the folders' made-up names, distinct among them (names.js).
     const every = (e) => (e.f ? [e.f, ...e.subs.flatMap(every)] : []);
     this.fakeFolders = names.hidden() ? names.folderNames(top.flatMap(every)) : null;

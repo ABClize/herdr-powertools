@@ -49,6 +49,6 @@ In Power Tools Settings → Agent Usage, the standalone settings dialog, the das
 
 The sidebar footer and machine picker use the local model from Machine Stats when available. In hidden mode they use Local and keep the remote machine aliases. The independent Agents list also suppresses the device model and custom pane titles while hidden.
 
-In the Power Tools layout, `tabs-names.new-terminal` and the toolbar + menu call `newTerminal` in `workspace-menu.js`. Always pass the selected space's configured folder and ID for terminals and agents. The stock Herdr menu and global Cmd+T stay intact for other layouts. Worktree commands still use the active checkout.
+In the Power Tools layout, `tabs-names.new-terminal` and the toolbar + menu call `newTerminal` in `project-tab.js`. Pass the selected space and optional argv. The sidebar owns the launch directory (see [Rainpond sidebar](spaces-sidebar.md#rainpond-sidebar)). Keep the stock Herdr menu and global Cmd+T intact for other layouts. Worktree commands still use the active checkout.
 
 `tab-info.js` chooses a tab's role from its active agent and keeps urgent status from other panes visible. Both tab menus use the same role colors as the agent list. Manual names win, then reported task titles, then the role or program. Alias the tooltip's task and path as well as the visible name. The new menu sorts installed launchers once for the displayed list and numeric shortcuts.

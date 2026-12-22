@@ -36,7 +36,9 @@ Right-click a running local DDEV project for **Open site** and **Open Mailpit**.
 
 ## Local Codex profiles
 
-Right-click a local space and choose **New Dev**, **New Research** or **New Writer**. Each opens a tab in that space’s configured start folder. For project-specific history, use a space rooted in the project. Changing directory in an existing shell leaves that start folder unchanged. In the Power Tools layout, **+** and **Cmd+T** also start terminals in the space folder. Git worktree commands use the active checkout.
+Right-click a local space and choose **New Dev**, **New Research** or **New Writer**. New tabs and the resume picker use the project shown in the sidebar. The first terminal determines the project. Inside a Git checkout, even from a subdirectory, new tabs open at the checkout root. Outside Git, they open in that terminal’s current directory. Changing another tab’s directory leaves the project alone.
+
+The **+** menu and the Power Tools new-terminal shortcut use the same rule for the selected space. If the sidebar is still identifying a project, wait for it and try again. Git worktree commands still use the active checkout.
 
 For a closed session choose **Resume Codex…**, select the profile you want, and pick a session in the Codex history list. The list is filtered by folder and can contain sessions started with other profiles. If the session is still open, select its existing terminal instead.
 

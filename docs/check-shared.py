@@ -13,6 +13,7 @@ USAGE_PANEL = (
 )
 
 COPIES = {
+    "project-tab.js": {"tabs-names", "spaces-sidebar"},
     **{name: {"tabs-names", "pane-names", "mark-agents-unread"} for name in ("dev.svg", "research.svg", "writer.svg")},
     "profile.js": {"tabs-names", "pane-names", "mark-agents-unread", "spaces-sidebar", "hide-names"},
     **{file: {"agent-usage", "powertools-settings"} for file in USAGE_PANEL},

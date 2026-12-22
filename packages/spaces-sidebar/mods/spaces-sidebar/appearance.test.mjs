@@ -333,9 +333,12 @@ test("choosing an incomplete SVG keeps the active icon and removes only the fail
 
 test("space menu uses each installed local role's own command for new and resume", () => {
   const calls = [];
-  const { codexRows } = functionsFrom(source("menu.js"), {
-    spaces: () => [{ id: "a", folder: "/fixture" }],
+  const { newTerminal } = functionsFrom(source("project-tab.js"), {
+    shared: key => key === "spaces.projectFolders" ? { a: "/fixture" } : null,
     run: (command, args) => calls.push([command, args.folder, ...args.argv]),
+  }, ["newTerminal"]);
+  const { codexRows } = functionsFrom(source("menu.js"), {
+    spaces: () => [{ id: "a", folder: "/initial" }], newTerminal,
   }, ["codexRows"]);
   const target = { id: "a", local: true };
   for (const run of [["codex-dev"], ["codex", "--no-daemon", "-p", "dev"]]) {

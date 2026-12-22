@@ -10,6 +10,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, props, knownAgents, closeOverlay, openOverlay, theme, keys, spaces, shared, setShared, window } from "herdr";
+import { newTerminal } from "./project-tab.js";
 import { formatShortcut } from "./shortcut.js";
 import { applyStyle, quickChoices, removeImport, styleFor } from "./appearance.js";
 import { customMark, ink, spaceTile } from "./marks.js";
@@ -72,7 +73,7 @@ function codexRows(target, resume, launchers = []) {
         if (!sp) return;
         const argv = [...launcher.run];
         if (resume) argv.push("resume");
-        run("tab.new", { space: sp.id, folder: sp.folder, argv });
+        newTerminal(sp, argv);
       },
     });
   }
@@ -100,7 +101,6 @@ function rows(p, apps, adminer, launchers) {
   const fake = names.hidden() ? names.folderNames(model.folders(m)) : null;
   // A folder as the lists name it: with the folders it is in ("Work / Clients").
   const shown = (id) => model.path(m, id, (g) => fake?.get(g.id) ?? g.name);
-  // Use the space's start folder, even if its first shell has since changed directory.
   // Profile choice is explicit: the Codex history picker filters by cwd, not profile.
   if (p.menu === "codex-resume") {
     return [
