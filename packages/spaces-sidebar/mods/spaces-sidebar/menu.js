@@ -97,6 +97,21 @@ function rows(p, apps, adminer, launchers) {
     })),
   ];
   const small = { width: 440, height: 260 };
+  if (p.menu === "create") {
+    const on = tg.machine ?? null;
+    return [
+      { section: names.machine(on) ?? "This computer" },
+      { label: "Open Folder…", icon: "folder", act: () => openOverlay({
+        mod: MOD, kind: "dialog", width: on ? 550 : 380, height: on ? 450 : 120,
+        props: { pickSpace: { on } },
+      }) },
+      { label: "New Space", icon: "plus", act: () => run("space.new", { machine: on ?? "" }) },
+      ...(tg.id ? [
+        { label: "New Worktree…", icon: "git-branch", rule: true, act: worktree("new", small) },
+        { label: "Open Worktree…", icon: "git-branch", act: worktree("open", { width: 560, height: 480 }) },
+      ] : []),
+    ];
+  }
   // Hide names: what the rows say; their acts use the real ones.
   const fake = names.hidden() ? names.folderNames(model.folders(m)) : null;
   // A folder as the lists name it: with the folders it is in ("Work / Clients").

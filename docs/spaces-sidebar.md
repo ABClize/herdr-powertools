@@ -34,6 +34,17 @@ Turn off **Docker and DDEV in Spaces** in **[Power Tools Settings](powertools-se
 
 Right-click a running local DDEV project for **Open site** and **Open Mailpit**. **Open Adminer** appears when DDEV reports a running Adminer service with a web address. Each link opens in your default browser at the URL DDEV reports for that project, including custom ports. Mailpit uses the project’s DDEV router.
 
+## Open a project folder
+
+Choose **+ → Open Folder…** next to **Spaces** for the active machine, or use the **+** next to a connected machine to target it directly. Check the machine name at the top of the menu.
+
+- **Local** opens the system folder picker.
+- **Remote** lists folders on that machine through Herdr Core. Click a folder to browse it, or type an absolute path, `~` or a path under `~/`. Press Enter or **Go** to browse. **Open Folder** opens the path in the field. **Show dot folders** reveals hidden directories.
+
+Opening an existing project selects its space on that machine. With Git state enabled, subfolders of one checkout share a project and separate worktrees have their own spaces. A new space starts its first terminal in the directory you chose.
+
+**New Space** keeps Herdr’s default behavior. **New Worktree…** and **Open Worktree…** use the active Git project when it belongs to the target machine. The **+** on a sidebar grouping folder still organizes spaces.
+
 ## Local Codex profiles
 
 Right-click a local space and choose **New Dev**, **New Research** or **New Writer**. New tabs and the resume picker use the project shown in the sidebar. The first terminal determines the project. Inside a Git checkout, even from a subdirectory, new tabs open at the checkout root. Outside Git, they open in that terminal’s current directory. Changing another tab’s directory leaves the project alone.
