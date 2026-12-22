@@ -19,6 +19,8 @@ CPU, GPU, RAM and the disk each have an icon, a figure and a thin load bar under
 
 With only this computer there is no machine header in the sidebar, so the row comes under a "This computer" label of its own.
 
+On macOS and Linux, hover the network row for download and upload trends. Each line is scaled to its own peak over the last 18 valid samples. Remote **RTT** includes starting a process through Herdr. Hover CPU for the system version and uptime, RAM for usage and macOS memory pressure, or disk for free space when available.
+
 ## The detail card
 
 Click a row for the detail card, and click outside it or press Escape to close it: a load bar for each figure, the uptime, and

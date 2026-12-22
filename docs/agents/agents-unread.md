@@ -54,3 +54,13 @@ The instant pin was tried in a screenshot sandbox on stock Herdr, through the me
 The 0.1.19 look was compared in a separate screenshot sandbox with Herdr's own `main` (sheet-side) in the priority view and on the rail. Not tried: helper folds (the sandbox scene has no sub-agents, so `helpers` `folded`, a kept fold and a blocked helper forcing its list open were checked only by reading the code), the Idle section's click, and the rail's » after the change.
 
 Under their spaces was tried in Herdr 0.1.21 on Windows, in a contributor's window on the Power Tools layout. With the option on `spaces`, the agents showed under their spaces and the list's block took no room. A pin request left in `agents.pendingPins`, as the sidebar's row and menu leave one, was written by this 0 px copy: `hc get` showed `herdr.pinned` `1`, an unpin removed it, and both requests left the shared key. The sidebar's agent menu opened as a `spaces-sidebar` popup. Back on `list`, the list looked as before the rows moved to `agent-row.js`. Not tried: clicks and keys by hand (the mark, the pin and close buttons, the menu's rows, the toggle key), the order with `cmd-alt-N`, helper folds with real helpers, and an agent on another machine.
+
+## Rainpond sidebar
+
+The priority view puts agents waiting for input, including parents of blocked helpers, before pins. `profile.js` reads structured Codex arguments, preferring the foreground command over its launcher. Unknown profiles keep the ordinary icon. The separate list uses two lines for the task and its device or project, with an age since the last status change. Never parse a prompt for a profile or expose a custom pane name under Hide Names. Helpers start folded in the Power Tools layout unless a saved choice overrides it or they need attention.
+
+The English header summary uses the same `byAttention` queue as the jump command. Only structured status and report kinds refine the action. Keep the generic label when the reason is absent. Rely on the native attention notifications.
+
+Keep `profile.js` and the Dev, Research and Writer icons identical in `mark-agents-unread`, `tabs-names` and `pane-names`. The foreground argv identifies a role. The agent's report kind refines blocked and error states.
+
+The tabs, pane headers, sidebar and status bar use the same `profile.js` activity colors. Keep Core's blocked status for attention navigation. Classify live failures separately for display, letting the listed idle state override stale errors. A failed helper can raise the priority of its workspace and parent group without adding a second failed agent to the count.

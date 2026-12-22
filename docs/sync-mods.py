@@ -27,7 +27,8 @@ def sources(skip=()):
     mods = {}
     for manifest in sorted((ROOT / "packages").glob("*/mods/*/mod.json")):
         source = manifest.parent
-        if source.name in skip:
+        # The Rainpond layout leaves the standalone upstream player uninstalled.
+        if source.name == "spotify-mini" or source.name in skip:
             continue
         if source.name in mods:
             raise ValueError(f"More than one package contains {source.name}")
@@ -229,7 +230,7 @@ def main():
     mode.add_argument("--watch", action="store_true", help="sync when the sources change")
     mode.add_argument("--check", action="store_true", help="change nothing; fail if a copy differs from the checkout")
     parser.add_argument("--skip", action="append", default=[], metavar="MOD",
-                        help="leave this mod out (spotify-mini, which works on macOS only); repeatable")
+                        help="leave this mod out; repeatable")
     args = parser.parse_args()
     # rsync where there is one; else the same mirror in Python (Windows has no rsync).
     rsync = shutil.which("rsync")

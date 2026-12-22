@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { view } from "../../../../docs/tests/mod-view.mjs";
 import { readFileSync } from "node:fs";
 import { pinPlaylist, playlistId, readPins } from "./pins.js";
 import { coverAsset, hasStatus, scrollDistance, statusWidth } from "./display.js";
@@ -92,24 +91,11 @@ test("a layout option's selected value hides or shows the status block over the 
   assert.equal(shows(withStatus(statusBlock, { size }), { size: true }), true);
 });
 
-test("the Power Tools layout loads without this package and the status block starts hidden", () => {
-  // Herdr asks for the mod of every block unless the block is hidden in the file or the `set`
-  // of some option hides it or a node above it (issue #19).
+test("the custom layout excludes the standalone player and its shortcuts", () => {
   const layout = JSON.parse(readFileSync(new URL("../../../../layouts/herdr-powertools.json", import.meta.url), "utf8"));
-  const hideable = new Set(Object.values(layout.options ?? {}).flatMap(option => Object.values(option.set ?? {}))
-    .flatMap(patches => Object.entries(patches)).filter(([, patch]) => patch.hidden === true).map(([id]) => id));
-  const required = [], blocks = [];
-  const visit = (node, optional) => {
-    optional ||= node.hidden === true || hideable.has(node.id);
-    if (node.content?.mod === "spotify-mini") { blocks.push(node.id); if (!optional) required.push(node.id); }
-    for (const child of node.children ?? []) visit(child, optional);
-  };
-  visit(layout, false);
-  assert.deepEqual(blocks, ["spotify-status"]);
-  assert.deepEqual(required, []);
-  // Herdr always asks for the mod of a pane or stack header, and this walk reads no floating
-  // block: the mod is named nowhere but in that block.
-  assert.equal(JSON.stringify(layout).split('"mod":"spotify-mini"').length - 1, blocks.length);
+  const keys = JSON.parse(readFileSync(new URL("../../../../keys.json", import.meta.url), "utf8"));
+  assert.doesNotMatch(JSON.stringify(layout), /spotify-mini|spotify-status/);
+  assert.doesNotMatch(JSON.stringify(keys), /spotify-mini/);
   // Herdr refuses the whole layout for a `set` value its option doesn't have.
   for (const [key, option] of Object.entries(layout.options)) {
     const values = option.kind === "switch" ? ["on", "off"] : option.choices.map(choice => choice.value);
@@ -415,23 +401,16 @@ test("switching off drops queued transport commands and their readback", async (
   assert.equal(v.requests.length, 0);
 });
 
-test("the visible status row invalidates queued skips across a quick off/on while preserving new input", async () => {
-  const options = { spotify_mini: true }, store = {};
-  const shared = key => key === "powertools.features" ? options : store[key];
-  const status = view(new URL("../../../hide-names/mods/hide-names/main.js", import.meta.url), {
-    layoutOptions: () => options, shared, setShared: (key, value) => { store[key] = value; },
-  });
-  const { v, cx, calls, state, tasks } = controlHarness(options, shared);
+test("a playback generation change discards queued skips and preserves new input", async () => {
+  const options = { spotify_mini: true };
+  let generation = 0;
+  const { v, cx, calls, state, tasks } = controlHarness(options, () => generation);
   const tick = () => new Promise(resolve => setImmediate(resolve));
-  status.noteSpotifySwitch();
   v.control("next", cx);
   v.control("previous", cx);
   options.spotify_mini = false;
-  status.noteSpotifySwitch();
-  status.noteSpotifySwitch();
+  generation++;
   options.spotify_mini = true;
-  status.noteSpotifySwitch();
-  assert.equal(store["spotify-mini.generation"], 1);
   v.control("next", cx);
   v.control("louder", cx);
   calls[0].reply();

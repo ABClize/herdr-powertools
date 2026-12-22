@@ -138,7 +138,13 @@ export default class MachineStats extends View {
     const live = this.live = new Set(names.map((m) => m ?? ""));
     // A read still running for a machine that left belongs to before it left: drop it even if
     // the machine comes back (its first read included, before it had figures).
-    for (const [k, st] of this.machines) if (!live.has(k)) st.epoch += 1;
+    for (const [k, st] of this.machines) if (!live.has(k)) {
+      st.epoch += 1;
+      if (st.info) {
+        st.info.sample = null;
+        st.info.nextProbe = st.info.responseMs = null;
+      }
+    }
     const gone = Object.keys(this.data).filter((k) => !live.has(k));
     if (gone.length) {
       for (const k of gone) { delete this.data[k]; delete this.shown[k]; }
@@ -170,13 +176,14 @@ export default class MachineStats extends View {
           st.info ??= await detect(m, wanted);
           // It can take a while: don't start a read that is no longer wanted.
           if (!st.info || !wanted()) return;
-          s = await read(m, st.info);
+          s = await read(m, st.info, wanted);
           if (stale()) return;
           st.fails = 0;
           st.goodAt = Date.now();
           st.next = st.goodAt + this.intervalMs();
         } catch (e) {
           if (stale()) return;
+          if (st.info) st.info.sample = null;
           st.fails += 1;
           st.next = Date.now() + Math.min(MAX_BACKOFF_MS, this.intervalMs() * 2 ** st.fails);
           // Keep the last numbers (they dim) and say why.

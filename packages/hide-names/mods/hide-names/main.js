@@ -1,71 +1,29 @@
 // Modified from Herdr's `workspace-status` mod (version 0.1.19, Apache-2.0): see NOTICE at the
-// repository root. Changes, each marked "names:": made-up names for the machine and the branch
+// repository root. Changes, each marked "names:": aliases for machine alerts and clickable agent groups
 // while shared `names.hidden` is on (alias.js), the command `hide-names.toggle` that turns it on
 // and off, turning it off when the app has started again since it was turned on, and no top
 // border: the row sits under the Power Tools layout's rounded sheet, on the window's `chrome`.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { props, notify, layoutOptions, spaces, agents, theme, run, window, keys, shared, setShared, nextCommand, exec, checking } from "herdr";
+import { props, notify, layoutOptions, terminals, agents, focused, theme, run, window, keys, shared, setShared, nextCommand, exec, checking } from "herdr";
 import { importFeatures, followBlocks } from "./feature-blocks.js";
+import { byAttention, nextAttention, agentAction } from "./attention.js";
+import { formatShortcut } from "./shortcut.js";
+import { roleFor, roleStyle, activityKind, statusColor } from "./profile.js";
 import * as alias from "./alias.js";
 
 // names: the Herdr app's own process (its id and when it started), read through the parent of a
 // program it runs. Its executable is called Herdr on macOS.
 const BOOT = 'ps -o comm= -p "$PPID"; echo "$PPID $(ps -o lstart= -p "$PPID")"';
 
-function formatShortcut(keys, mac) {
-  const labels = mac
-    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
-  const modifier = new Map([
-    ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
-    ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
-    ["secondary", mac ? "platform" : "control"],
-  ]);
-  const keyLabels = new Map([...Object.entries(labels), ["escape", "Esc"], ["pageup", "Page Up"], ["pagedown", "Page Down"]]);
-  const lowerAscii = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
-
-  return (keys ?? "").split(/\p{White_Space}+/u).filter(Boolean).map(stroke => {
-    const parts = stroke.split("-");
-    const held = new Set();
-    let key;
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      const lower = lowerAscii(part);
-      const mod = modifier.get(lower);
-      if (mod) {
-        held.add(mod);
-      } else if (i === parts.length - 1) {
-        if (/^[A-Z]$/.test(part)) held.add("shift");
-        key = lower;
-      } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
-        key = "-";
-        break;
-      } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
-        key = part;
-        i++;
-      } else {
-        return stroke;
-      }
-    }
-    // A modifier-only stroke presses the first held key in GPUI's priority order.
-    if (key === undefined) {
-      key = ["shift", "control", "alt", "platform", "function"].find(mod => held.has(mod));
-      if (key === undefined) return stroke;
-      held.delete(key);
-    }
-    const first = [...key][0] ?? "";
-    const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
-    return [...Object.keys(labels).filter(mod => held.has(mod)).map(mod => labels[mod]), label].join(mac ? "" : " ");
-  }).join(", ");
-}
-
 export default class WorkspaceStatus extends View {
   // names: the toggle, and the start check.
   init(_props, cx) {
     if (checking()) return;
     // names: only the Power Tools layout delegates its optional blocks to this row.
+    this.doneCycle = {};
+    cx.timer.every(30000, cx => { if (this.activeGroups && window()?.visible) cx.notify(); });
     this.manageFeatures = props()?.manageFeatures === true;
     if (this.manageFeatures && shared("powertools.features") == null) cx.spawn(async cx => {
       try { await importFeatures(); }
@@ -92,47 +50,92 @@ export default class WorkspaceStatus extends View {
     });
   }
 
-  // The palette key as actually bound, not a hardcoded one; without a
-  // binding the hint stays useful ("commands") instead of lying.
-  hint(t) {
-    const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
+  hint() {
+    const b = keys().find(k => k.section === "global" && k.action === "app.palette");
     const key = formatShortcut(b?.keys, window()?.platform === "macos");
-    return key ? `${key}  commands` : "commands";
+    return key ? `Command Palette · ${key}` : "Command Palette";
   }
 
-  // names: this part of the status row stays visible when Spotify Mini is hidden.
-  // Remember each switch-off even if it happens entirely within a Spotify command.
-  noteSpotifySwitch() {
-    const on = (shared("powertools.features") ?? layoutOptions()).spotify_mini !== false;
-    const turnedOff = this.spotifyOn === true && on === false;
-    this.spotifyOn = on;
-    if (turnedOff) {
-      const key = "spotify-mini.generation";
-      setShared(key, (Number(shared(key)) || 0) + 1);
-    }
+  attention() {
+    const all = terminals();
+    const live = new Map(all.filter(t => t.state === "live").map(t => [t.address, t]));
+    const core = agents();
+    const projects = new Map(core.filter(a => a.space_name).map(a => [a.space, a.space_name]));
+    return byAttention(core, all, shared("agents.unread") ?? {}).map(a => {
+      const term = live.get(a.address);
+      const group = activityKind(a.status, term);
+      return { ...a, term, group, space_name: a.space_name || projects.get(a.space) };
+    });
+  }
+
+  jump(status) {
+    // Re-read at click time: a waiting task may have finished since the last frame.
+    const group = this.attention().filter(a => a.group === status);
+    if (!group.length) return;
+    const here = focused()?.terminal;
+    const target = status === "done"
+      ? nextAttention(group, here, this.doneCycle)
+      : group[(group.findIndex(a => a.address === here) + 1) % group.length];
+    if (target) run(...agentAction(target));
+  }
+
+  preview(t, text, group, hidden) {
+    const now = Date.now();
+    const clean = s => String(s || "").replace(/\s+/g, " ").trim().slice(0, 36);
+    const lines = group.slice(0, 8).map(a => {
+      const role = roleStyle(roleFor(a.helper ? a.term : a, a.term), t, "hide-names")?.name;
+      const name = role || (hidden ? "Agent" : clean(a.program?.name || a.app || a.term?.app) || "Agent");
+      const project = a.space_name && (hidden ? alias.project(a.space_name) : clean(a.space_name));
+      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
+      const device = machine && (hidden ? alias.machine(machine) : clean(machine));
+      const min = a.since > 0 ? Math.max(0, Math.floor((now - a.since) / 60000)) : null;
+      const age = min == null ? "—" : min < 1 ? "<1m" : min < 60 ? `${min}m` :
+        min < 1440 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${Math.floor(min / 1440)}d`;
+      return [name, project, device, age].filter(Boolean).join("  ·  ");
+    });
+    if (group.length > lines.length) lines.push(`+${group.length - lines.length} more`);
+    return [text, ...lines, "Click to jump to the next agent"].join("\n");
+  }
+
+  badge(t, status, text, group, hidden) {
+    const color = statusColor(t, status);
+    return h_flex().id(`status-${status}`).h(22).px(6).gap(6).items_center().rounded(5)
+      .min_w(0).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(this.preview(t, text, group, hidden)).on_click(() => this.jump(status))
+      .child(div().size(7).rounded_full().flex_none().bg(color))
+      .child(div().min_w(0).truncate().child(`${group.length} ${text}`));
   }
 
   render(cx) {
-    this.noteSpotifySwitch();
     if (this.manageFeatures) followBlocks(this, cx);
     const t = theme();
-    const space = spaces().find(s => s.active);
-    const list = agents();
-    const needs = list.filter(a => a.status === "blocked").length;
-    // names: a label gives way with an ellipsis, so the row never runs under the blocks to its right (zoom 2 and more).
-    const label = (icon, text) => h_flex().min_w(0).gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13).flex_none())
-      .child(div().min_w(0).truncate().child(text));
-    // names: made up while hidden.
+    const list = this.attention();
+    const groups = [["error", "Error"], ["blocked", "Waiting"], ["working", "Working"], ["done", "Done"]];
+    this.activeGroups = list.some(a => a.group !== "idle");
     const hidden = shared("names.hidden") === true;
-    const machine = space?.machine ? (hidden ? alias.machine(space.machine) : space.machine) : "This computer";
-    const branch = hidden ? alias.branch(space?.branch) : space?.branch;
-    // names: no top border, which would cut straight under the sheet's rounded corners.
-    return h_flex().size_full().min_w(0).overflow_hidden().px(14).gap(16).items_center().bg(t.chrome).text_size(11.8).text_color(t.muted)
-      .child(label(space?.machine ? "server" : "monitor", machine))
-      .when(Boolean(space?.branch), el => el.child(label("branch", branch)))
-      .child(h_flex().min_w(0).gap(6).items_center().child(div().size(6).rounded(3).flex_none().bg(t.dim)).child(div().flex_none().child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`))
-        .when(needs > 0, el => el.child(div().min_w(0).truncate().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
-      .child(div().flex_1())
-      .child(div().id("palette").flex_none().text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
+    const alerts = (shared("spaces.connectionAlerts") ?? []).map(({ name, login, reason }) => {
+      const label = `${hidden ? alias.machine(name) : name} ${login ? "Needs login" : "Offline"}`;
+      return { label, tip: `${label} · ${reason || (login ? "Sign-in required" : "Core unreachable")}` };
+    });
+    const row = h_flex().size_full().min_w(0).overflow_hidden().px(8).gap(4).items_center()
+      .bg(t.chrome).text_size(11.8).text_color(t.muted);
+    if (alerts.length) {
+      row.child(h_flex().id("status-offline").min_w(0).max_w(205).px(6).gap(6).items_center()
+        .text_color(t.ansi1).h(22).rounded(5).cursor_pointer().hover(s => s.bg(t.hover))
+        .tooltip([...alerts.map(a => a.tip), "Open Settings → Machines"].join("\n"))
+        .on_click(() => run("app.settings", { section: "machines" }))
+        .child(div().flex_none().child("⚠"))
+        .child(div().min_w(0).truncate().child(alerts[0].label))
+        .when(alerts.length > 1, el => el.child(div().flex_none().child(`+${alerts.length - 1}`))));
+    }
+    for (const [status, text] of groups) {
+      const group = list.filter(a => a.group === status);
+      if (group.length) row.child(this.badge(t, status, text, group, hidden));
+    }
+    return row.child(div().flex_1())
+      .child(h_flex().id("palette").size(24).flex_none().items_center().justify_center()
+        .rounded(5).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(this.hint()).on_click(() => run("app.palette"))
+        .child(svg("mods/terminals-bar/command.svg").size(15)));
   }
 }

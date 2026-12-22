@@ -239,16 +239,15 @@ export default class PowerToolsSettings extends View {
   findUsage(cx) {
     const present = (file, mod = "agent-usage") => readTextFile(`${appHome()}/mods/${mod}/${file}`).then(text => text != null, () => false);
     cx.spawn(async cx => {
-      const [installed, claude, pi, spotify, stats, spaces, simple, forecast, database, list, issues] = await Promise.all([
+      const [installed, claude, pi, stats, spaces, simple, forecast, database, list, issues] = await Promise.all([
         present("mod.json"), present("claude-statusline.mjs"), present("pi-quotas.js"),
-        present("mod.json", "spotify-mini"), present("mod.json", "machine-stats"), present("mod.json", "spaces-sidebar"), present("compact.js"),
+        present("mod.json", "machine-stats"), present("mod.json", "spaces-sidebar"), present("compact.js"),
         present("forecast-schedule.js"), present("mod.json", "database-explorer"), present("mod.json", "mark-agents-unread"),
         present("mod.json", "issues"),
       ]);
       // Agent tasks are drawn by the agents list, or by the spaces sidebar under its spaces.
       this.available = {
         agent_usage: installed,
-        spotify_mini: spotify,
         machine_stats: stats,
         container_discovery: spaces,
         space_git: spaces,
@@ -271,10 +270,9 @@ export default class PowerToolsSettings extends View {
   features(t) {
     const prefs = featurePrefs();
     const feature = (key, title, detail) => {
-      const supported = key !== "spotify_mini" || this.platform === "macos";
       const available = this.available?.[key];
-      if (!supported || !available) {
-        const why = !supported ? "Requires macOS" : available == null ? "Checking…" : "Not installed";
+      if (!available) {
+        const why = available == null ? "Checking…" : "Not installed";
         return row(t, title, detail, div().text_size(12).text_color(t.dim).child(why));
       }
       const on = prefs[key] !== false;
@@ -297,9 +295,6 @@ export default class PowerToolsSettings extends View {
       ])))
       .child(v_flex().w_full().child(heading(t, "Right panel")).child(card(t, [
         feature("issues", "Issues", "Show the open GitHub issues of the focused repository. Needs gh."),
-      ])))
-      .child(v_flex().w_full().child(heading(t, "Status bar")).child(card(t, [
-        feature("spotify_mini", "Spotify Mini", "Show playback controls and enable the player and its shortcuts."),
       ])).child(caption(t, "Turning a feature off stops its background work across layouts. Commands already running can finish.")));
   }
 

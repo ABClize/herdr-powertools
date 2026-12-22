@@ -1,4 +1,5 @@
 import test from "node:test";
+import { failures, statusColor } from "./profile.js";
 import assert from "node:assert/strict";
 import { functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
 
@@ -12,7 +13,7 @@ class TaskView {
   rows(_t, a, tasks, { indent }) { return tasks ? [`tasks of ${a.address} at ${indent}`] : []; }
   chip(_t, a, tasks) { return tasks ? `chip of ${a.address}` : null; }
 }
-const { bySpace, agentOrder, agentSnapshot, UnderSpaces, under } = functionsFrom(source("./agents.js"), { ...rows, TaskReader, TaskView }, ["bySpace", "agentOrder", "agentSnapshot", "UnderSpaces", "under"]);
+const { bySpace, agentOrder, agentSnapshot, UnderSpaces, under } = functionsFrom(source("./agents.js"), { ...rows, TaskReader, TaskView, failures }, ["bySpace", "agentOrder", "agentSnapshot", "UnderSpaces", "under"]);
 
 const agent = (address, space, more = {}) => ({ address, space, status: "idle", pinned: false, ...more });
 const live = (address, parent, status) => ({ address, parent, state: "live", status });
@@ -71,12 +72,13 @@ test("a nested helper error outranks unread marks through a folded subfolder, ev
   const { activity, listed } = agentSnapshot(agents, all, { t1: {} });
   assert.equal(listed.get("t1"), "done");
   // Capture the warning color on the real folder, rail and badge elements.
-  const warnings = [], theme = { blocked: "red" };
+  assert.equal(activity.get("a").status, "error");
+  const warnings = [], theme = { ansi1: "red" };
   function element() {
     let red = false;
     const el = new Proxy({}, { get: (_, method) => (a, b) => {
       if (method === "when" && a) b(el);
-      if ((method === "text_color" || method === "bg") && a === theme.blocked) red = true;
+      if ((method === "text_color" || method === "bg") && a === theme.ansi1) red = true;
       if (method === "child" && red) warnings.push(a);
       return el;
     } });
@@ -84,7 +86,7 @@ test("a nested helper error outranks unread marks through a folded subfolder, ev
   }
   const panel = view(source("./main.js"), {
     ...functionsFrom(source("./marks.js"), { svg: element }, ["EMOJI", "folderMark"]),
-    model: {}, RANK: rows.RANK, h_flex: element, v_flex: element, div: element, svg: element,
+    model: {}, statusColor, RANK: rows.RANK, h_flex: element, v_flex: element, div: element, svg: element,
     names: { space: s => s }, shared: () => ({}), lettersOn: () => false, markFill: () => "blue",
   });
   panel.activity = activity;
@@ -139,7 +141,7 @@ function sidebarForRows(letters = false) {
   const elements = { h_flex: element, v_flex: element, div: element, svg: element };
   return view(source("./main.js"), {
     ...elements, ...functionsFrom(source("./marks.js"), elements, ["EMOJI", "folderMark", "spaceTile", "letterMark"]),
-    model: {}, RANK: rows.RANK, names: { space: s => s }, shared: () => ({}),
+    model: {}, statusColor, RANK: rows.RANK, names: { space: s => s }, shared: () => ({}),
     lettersOn: () => letters, markFill: () => "#336699",
   });
 }

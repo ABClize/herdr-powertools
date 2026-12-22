@@ -330,3 +330,23 @@ test("choosing an incomplete SVG keeps the active icon and removes only the fail
   assert.notEqual(copied, "app/" + original);
   assert.deepEqual(removed, [copied]);
 });
+
+test("space menu uses each installed local role's own command for new and resume", () => {
+  const calls = [];
+  const { codexRows } = functionsFrom(source("menu.js"), {
+    spaces: () => [{ id: "a", folder: "/fixture" }],
+    run: (command, args) => calls.push([command, args.folder, ...args.argv]),
+  }, ["codexRows"]);
+  const target = { id: "a", local: true };
+  for (const run of [["codex-dev"], ["codex", "--no-daemon", "-p", "dev"]]) {
+    const agents = [{ key: "codex-dev", installed: true, run: Object.freeze(run) },
+      { key: "codex-writer", installed: false, run: ["missing"] }];
+    assert.equal(codexRows({ ...target, on: "remote" }, false, agents).length, 0);
+    for (const resume of [true, false]) {
+      const rows = codexRows(target, resume, agents);
+      assert.equal(rows.length, 1);
+      rows[0].act();
+      assert.deepEqual(calls.pop(), ["tab.new", "/fixture", ...run, ...(resume ? ["resume"] : [])]);
+    }
+  }
+});

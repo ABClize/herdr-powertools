@@ -13,13 +13,13 @@
 // The limits step also reads independent local quota files. Only explicit opt-ins add
 // online Codex, Agy or Copilot quota commands to the five-minute poll.
 //
-// Each subscription has a row for its most urgent window. The shared footer previews the
-// hovered row. The rail keeps every icon and percentage, with the full reading on hover.
+// Hover exposes refresh in the space normally occupied by the icon.
+// Forecasts and burn rates stay in the dashboard.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { layoutOptions, readTextFile, exec, home, theme, settings, layout, run, checking, agents, shared, setShared, window as app } from "herdr";
-import { fromCache, codexLast, codexPick, sampledCodexWeek, widgetRows, limitRows, widgetForecast, levelColor, dur } from "./limits.js";
+import { layoutOptions, readTextFile, exec, home, theme, settings, layout, run, checking, shared, setShared, window as app } from "herdr";
+import { fromCache, codexLast, codexPick, sampledCodexWeek, widgetRows, limitRows, levelColor, dur } from "./limits.js";
 import { agentIcon } from "./usage-icon.js";
 import { QUOTA_AGENTS, quotaAgentsOn } from "./usage-agents.js";
 import { quotaPrefs, beginCheck, beginCodexCheck, POLL_SOURCES, settingsSources, mergeAgy, codexFiveHour } from "./subscriptions.js";
@@ -27,15 +27,20 @@ import { WEEK_MS } from "./pace.js";
 import { runLocal } from "./local-run.js";
 import { sh } from "./sh.js";
 
+// The dashboard and collector keep consumed percentages. Only the Codex weekly
+// sidebar row counts down, including its elapsed-time marker.
+const balance = x => x.agent === "codex" && x.weekly && !x.reset;
+const percent = (x, n) => Math.max(0, Math.min(100, balance(x) ? 100 - n : n));
+const quotaLabel = x => balance(x) ? `${percent(x, x.pct)}% left` : `${x.pct}%`;
 const usageOn = () => (shared("powertools.features") ?? layoutOptions()).agent_usage !== false;
 const CACHE = () => `${home()}/.claude/statusline/.usage-cache.json`;
 // The state lock can take up to 15 s after any online request has finished.
 const LIMITS_TIMEOUT = 20_000, ONLINE_TIMEOUT = 35_000;
 const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
 const CODEX_SESSIONS = () => `${home()}/.codex/sessions`;
-const SIDE_ID = "usage-side", SIDE_H = 62, SIDE_H3 = 84, MAX_ROWS = 6;
+const SIDE_ID = "usage-side", SIDE_H = 42, SIDE_H2 = 62, SIDE_H3 = 84, MAX_ROWS = 6;
 const AUTO_HEIGHT = "usage-side.autoHeight";
-const heightFor = rows => rows < 3 ? SIDE_H : SIDE_H3 + (Math.min(MAX_ROWS, rows) - 3) * 20;
+const heightFor = rows => rows < 2 ? SIDE_H : rows === 2 ? SIDE_H2 : SIDE_H3 + (Math.min(MAX_ROWS, rows) - 3) * 20;
 export const DASHBOARD_LIMITS = "agent-usage.limits";
 const TICK = 60_000;
 const SLOW_POLL = 5 * 60_000;
@@ -151,8 +156,8 @@ export default class Glance {
     this.pollId = 0;
     this.refreshing = null;
     this.sig = null;
-    this.hoverAgent = null;
-    this.shown = null;     // what render() draws: one forecast per agent with a reading
+    this.hovered = false;
+    this.shown = null;     // one row per subscription with a reading
     if (!checking()) this.start(cx);
   }
 
@@ -314,7 +319,15 @@ export default class Glance {
   }
 
   updateShown(now) {
-    const shown = this.rows(now, this.prefs);
+    // Prefer the actual weekly window in this sidebar. Keep the full dashboard intact.
+    let shown = this.rows(now, this.prefs);
+    if (shown.some(r => r.agent === "codex")) {
+      const week = this.rows(now, this.prefs, limitRows).find(r => r.agent === "codex" && r.weekly);
+      shown = shown.flatMap(r => {
+        if (r.agent !== "codex" || r.reset) return [r];
+        return week ? [week] : [];
+      });
+    }
     this.allHidden = !shown.length && Object.keys(this.prefs.hidden).length > 0 && this.rows(now, { ...this.prefs, hidden: {} }).length > 0;
     const sig = JSON.stringify([shown, this.allHidden]);
     if (sig === this.sig) return false;
@@ -419,13 +432,13 @@ export default class Glance {
     try { return snapshotAgy(JSON.parse(await readTextFile(SNAPSHOT()))?.weeks?.agy); } catch { return null; }
   }
 
-  // Retain user heights. Besides the original 62/84 px presets, only resize from a height
+  // Retain user heights. Besides the 42/62/84 px presets, only resize from a height
   // the widget set itself (including a size restored across an app restart).
   fitBlock(rows) {
     const px = find(layout(), SIDE_ID)?.size?.px;
     const want = heightFor(rows);
     if (px == null || px === want) return;
-    if (px !== SIDE_H && px !== SIDE_H3 && String(px) !== localStorage.getItem(AUTO_HEIGHT)) return;
+    if (px !== SIDE_H && px !== SIDE_H2 && px !== SIDE_H3 && String(px) !== localStorage.getItem(AUTO_HEIGHT)) return;
     try {
       run("layout.resize", { id: SIDE_ID, px: want });
       if (want > SIDE_H3) localStorage.setItem(AUTO_HEIGHT, String(want));
@@ -484,9 +497,18 @@ export default class Glance {
       cx.spawn(async (cx) => { await cx.sleep(0); if (usageOn()) this.fitBlock(this.rowCount); });
     }
     const t = theme(), width = sidebarWidth();
-    return width < 160
-      ? v_flex().size_full().items_center().pb(2).child(this.rail(t, rows)).child(this.refreshButton(t))
+    const rail = width < 160;
+    return rail
+      ? v_flex().id("usage-narrow").size_full().items_center().pb(2)
+        .on_hover((over, cx) => this.setHovered(over, cx)).child(this.rail(t, rows))
+        .child(this.hovered || this.refreshing ? this.refreshButton(t) : div().size(18).flex_none())
       : this.side(t, rows, width);
+  }
+
+  setHovered(over, cx) {
+    if (over === this.hovered) return;
+    this.hovered = over;
+    cx.notify();
   }
 
   open() { run("mod.open", { name: "agent-usage" }); }
@@ -505,16 +527,17 @@ export default class Glance {
   track(t, x, h, tickH) {
     const color = x.old ? t.dim : levelColor(x.level, t);
     return div().relative().w_full().h(h).flex_none().rounded(h / 2).bg(t.hover)
-      .child(div().absolute().left(0).top(0).h_full().w(`${Math.max(0, Math.min(100, x.pct))}%`).rounded(h / 2).bg(color))
-      .when(tickH > 0, (d) => d.child(div().absolute().left(`${Math.max(0, Math.min(100, x.even))}%`).top((h - tickH) / 2).w(2).h(tickH).ml(-1).bg(x.old ? t.dim : t.foreground)));
+      .child(div().absolute().left(0).top(0).h_full().w(`${percent(x, x.pct)}%`).rounded(h / 2).bg(color))
+      .when(tickH > 0, (d) => d.child(div().absolute().left(`${percent(x, x.even)}%`).top((h - tickH) / 2).w(2).h(tickH).ml(-1).bg(x.old ? t.dim : t.foreground)));
   }
 
   tip(x) {
     if (x.reset) return `${x.label} · Awaiting reading since the reset`;
-    const reading = x.old && x.level !== "out" ? x.words : `${x.pct}% used · ${x.words}`;
+    const reading = balance(x) ? quotaLabel(x) : `${x.pct}% used`;
+    const reset = x.resets > Date.now() ? ` · Reset in ${dur(x.resets - Date.now())}` : "";
     const source = x.source && !x.label.split(" · ").includes(x.source) ? ` · ${x.source}` : "";
     const age = x.at ? ` · read ${dur(Math.max(0, Date.now() - x.at))} ago` : "";
-    return `${x.label}${x.weekly ? " week" : x.month ? " month" : ""} · ${reading}${x.rate ? ` · last hour ${x.rate}` : ""}${source}${age}`;
+    return `${x.label}${x.weekly ? " week" : x.month ? " month" : ""} · ${reading}${reset}${source}${age}`;
   }
 
   scrollRows(rows) {
@@ -523,63 +546,52 @@ export default class Glance {
 
   side(t, rows, width) {
     const el = v_flex().id("usage-side").size_full().px(16).justify_center().gap(4).cursor_pointer()
+      .on_hover((over, cx) => this.setHovered(over, cx))
       .hover((st) => st.bg(t.hover)).on_click(() => this.open());
+    const refresh = this.hovered || this.refreshing;
+    // Keep a fixed hit target so showing refresh never moves the text or the bar.
+    const icon = x => refresh && x === rows[0] ? this.refreshButton(t) :
+      h_flex().size(18).flex_none().justify_center().items_center().child(agentIcon(x.agent, 12));
     if (!rows.length) return el.child(h_flex().items_center()
       .child(div().flex_1().text_size(11.5).text_color(t.dim).child(this.allHidden ? "Limits hidden" : "No reading yet"))
-      .child(this.refreshButton(t)));
+      .when(Boolean(refresh), d => d.child(this.refreshButton(t))));
 
     const mono = MONO();
-    const preview = (row, x) => row.id(`usage-row-${x.agent}`)
-      .when(width < 250 || Boolean(x.source) || x.agent.startsWith("q:") || x.agent.startsWith("agy:"), (d) => d.tooltip(this.tip(x)))
-      .on_hover((over, cx) => {
-        if (!over && this.hoverAgent !== x.agent) return;
-        this.hoverAgent = over ? x.agent : null;
-        cx.notify();
-      });
+    const preview = (row, x) => row.id(`usage-row-${x.agent}`).tooltip(this.tip(x));
     if (rows.length === 1) {
       const x = rows[0];
+      const showReset = x.agent === "codex" && x.weekly && x.resets > Date.now() && width >= 244;
+      const label = x.weekly ? `${x.label} week` : x.month ? `${x.label} month` : x.label;
       const row = preview(v_flex().gap(4), x);
       row.child(h_flex().gap(5).items_center()
-        .child(agentIcon(x.agent, 12))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(x.old ? t.dim : t.muted).child(x.weekly ? `${x.label} week` : x.month ? `${x.label} month` : x.label))
-        .when(!x.reset, (d) => d.child(div().font_family(mono).text_size(13).font_semibold().text_color(x.old ? t.dim : t.foreground).child(`${x.pct}%`))));
+        .child(icon(x))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(x.old ? t.dim : t.muted).child(showReset && width < 290 ? x.label : label))
+        .when(showReset, d => d.child(div().flex_none().text_color(t.muted).text_size(10.5)
+          .child(`Reset in ${dur(x.resets - Date.now())}`)))
+        .when(!x.reset, (d) => d.child(div().font_family(mono).text_size(13).font_semibold().text_color(x.old ? t.dim : t.foreground).child(quotaLabel(x)))));
       if (!x.reset) row.child(this.track(t, x, 4, 8));
       el.child(row);
     } else {
-      el.gap(5);
+      el.gap(2);
       // The names' column is as wide as the longest name ("Copilot Chat"), up to 45% of the row,
       // and the bars start a clear gap after it.
       const longest = Math.max(...rows.map((x) => x.label.length));
       const nameW = Math.min(Math.round((width - 32) * 0.45), Math.max(width < 210 ? 62 : 74, 17 + Math.ceil(longest * 11.5 * 0.56)));
-      const list = this.scrollRows(rows) ? v_flex().id("usage-scroll").flex_1().min_h(0).gap(5).overflow_y_scroll() : el;
+      const list = this.scrollRows(rows) ? v_flex().id("usage-scroll").flex_1().min_h(0).gap(2).overflow_y_scroll() : el;
       for (const x of rows) {
-        const row = preview(h_flex().h(13).flex_none().gap(width < 210 ? 6 : 10).items_center(), x);
+        const row = preview(h_flex().h(18).flex_none().gap(width < 210 ? 6 : 10).items_center(), x);
         row.child(h_flex().w(nameW).flex_none().gap(5).items_center()
-          .child(agentIcon(x.agent, 12))
+          .child(icon(x))
           .child(div().min_w(0).truncate().text_size(11.5).text_color(x.old ? t.dim : t.muted).child(x.label)))
           .when(Boolean(x.reset), (d) => d.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(x.words)))
           .when(!x.reset, (d) => d.child(div().flex_1().min_w(0).child(this.track(t, x, 4, 8)))
-            .child(div().w(32).flex_none().text_right().font_family(mono).text_size(12).font_semibold().text_color(x.old ? t.dim : t.foreground).child(`${x.pct}%`)));
+            .child(div().w(balance(x) ? 64 : 32).flex_none().text_right().font_family(mono).text_size(12).font_semibold().text_color(x.old ? t.dim : t.foreground).child(quotaLabel(x))));
         list.child(row);
       }
       if (list !== el) el.child(list);
     }
 
-    const x = widgetForecast(rows, this.hoverAgent);
-    const footer = h_flex().id("usage-forecast").gap(6).items_center().text_size(11.5);
-    if (x) {
-      const color = x.old ? t.dim : x.level === "ok" ? t.muted : levelColor(x.level, t);
-      footer.tooltip(x.agent ? this.tip(x) : rows.map((r) => this.tip(r)).join("\n"));
-      if (x.agent) footer.child(agentIcon(x.agent, 12));
-      footer.child(div().flex_1().min_w(0).truncate().text_color(color).child(x.words));
-      if (x.rate && width >= 250) footer.child(div().flex_none().font_family(mono).text_size(11).text_color(t.muted).child(x.rate));
-    } else {
-      footer.child(div().flex_1());
-    }
-    const working = agents().filter((a) => a.status === "working").length;
-    if (working) footer.child(div().size(5).rounded(2.5).flex_none().bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1600 }))
-      .child(div().flex_none().text_color(t.muted).child(String(working)));
-    return el.child(footer.child(this.refreshButton(t)));
+    return el;
   }
 
   rail(t, rows) {
@@ -592,7 +604,7 @@ export default class Glance {
       el.child(v_flex().id(`usage-rail-${x.agent}`).flex_none().items_center().tooltip(this.tip(x))
         .child(h_flex().gap(2).items_center().h(14)
           .child(agentIcon(x.agent, 10))
-          .child(div().font_family(MONO()).text_size(10.5).font_semibold().text_color(x.old ? t.dim : levelColor(x.level, t)).child(x.reset ? "—" : `${x.pct}%`)))
+          .child(div().font_family(MONO()).text_size(10.5).font_semibold().text_color(x.old ? t.dim : levelColor(x.level, t)).child(x.reset ? "—" : `${percent(x, x.pct)}%`)))
         .when(!x.reset, (d) => d.child(div().w(28).child(this.track(t, x, 2, 0)))));
     }
     return el;

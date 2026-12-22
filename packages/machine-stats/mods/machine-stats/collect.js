@@ -5,6 +5,7 @@
 // but on Windows (outside WSL mode) this computer is read as Windows, with typeperf. Another
 // machine (`on`) is asked with `exec` directly, as sh.js does for it.
 import { exec, settings, window } from "herdr";
+import { sampleNetwork } from "./network.js";
 import { sh } from "./sh.js";
 import {
   UNAME, SH, WIN_ONCE, WIN_EXTRA, EXTRA_PARTS, winCounters, TYPEPERF_TAIL, NVIDIA_ARGS,
@@ -84,7 +85,7 @@ export async function extras(on, info) {
 }
 
 /** One read of a machine whose `detect` answer is `info`. Throws when the machine doesn't answer. */
-export async function read(on, info) {
+export async function read(on, info, wanted = () => true) {
   if (info.os === "windows") {
     const [perf, gpu] = await Promise.all([
       run("typeperf", [...winCounters(info.once), ...TYPEPERF_TAIL], on),
@@ -104,6 +105,31 @@ export async function read(on, info) {
   const r = await shell(SH, on, full ? ["full"] : []);
   if (!r.stdout.includes("os=")) throw new Error(`stats script exited ${r.code}`);
   const s = parseSh(r.stdout);
+  info.device = s.device ?? info.device;
+  if (info.device) s.device = info.device;
+  info.release = s.release ?? info.release;
+  if (info.release) s.release = info.release;
+  const now = Date.now();
+  const net = wanted() ? sampleNetwork(info, s.counters, now) : null;
+  delete s.counters;
+  // Reset the graph on every discontinuity, including a counter reset or reconnect.
+  info.trend = net ? [...(info.trend ?? []).slice(-17), net] : [];
+  if (net) {
+    s.net = net;
+    s.trend = info.trend;
+  }
+  // Time a no-op on the existing Herdr connection. The stats command itself
+  // deliberately sleeps to sample CPU, so its elapsed time is not useful here.
+  if (on && net && now >= (info.nextProbe ?? 0) && wanted()) {
+    info.nextProbe = now + 60000;
+    info.responseMs = null;
+    try {
+      const start = Date.now();
+      const probe = await exec("sh", ["-c", ":"], { on, timeout: 2000 });
+      if (ok(probe)) info.responseMs = Math.max(1, Date.now() - start);
+    } catch { /* An unavailable timing never invalidates the load figures. */ }
+  }
+  if (on && info.responseMs && now < info.nextProbe) s.responseMs = info.responseMs;
   const disks = s.more.disks ?? [];
   if (full) {
     // A Mac's disk kinds come from diskutil on a full read only: kept by mount, as asked. A

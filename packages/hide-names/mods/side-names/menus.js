@@ -100,7 +100,7 @@ export class SidebarMenu {
     const hidden = shared("names.hidden") === true;
     return [
       ...[...next].map(([name, space]) => ({
-        label: name ? (hidden ? alias.machine(name) : name) : "This computer", icon: name ? "server" : "monitor", checked: name === active,
+        label: name ? (hidden ? alias.machine(name) : name) : (hidden ? "Local" : shared("machine-stats")?.machines?.[""]?.device || "This computer"), icon: name ? "server" : "monitor", checked: name === active,
         action: () => {
           close();
           if (space) run("space.select", { id: space.id });

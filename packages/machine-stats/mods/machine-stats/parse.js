@@ -33,6 +33,15 @@ nv() {
 case "$(uname -s 2>/dev/null)" in
 Darwin)
   echo os=mac
+  sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null | sed 's/^/pressure=/'
+  # Physical en devices only. Tunnel and bridge traffic would count the same bytes twice.
+  netstat -ibn 2>/dev/null | awk '$1 ~ /^en[0-9]+$/ && $3 ~ /^<Link/ && NF>=10 {
+    printf "%s%s %s %s", sep, $1, $(NF-4), $(NF-1); sep=","
+  } END {print ""}' | sed 's/^/net=/'
+  if [ "$full" = full ]; then
+    sw_vers -productVersion 2>/dev/null | sed 's/^/release=macOS /'
+    LC_ALL=C system_profiler SPHardwareDataType 2>/dev/null | awk -F': ' '/Model Name: / {print "device="$2; exit}'
+  fi
   if [ -d /System/Volumes/Data ]; then vol=/System/Volumes/Data; else vol=/; fi
   if [ "$full" = full ]; then
     printf 'cpu_name=%s\n' "$(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
@@ -91,6 +100,16 @@ VOLS
   ;;
 *)
   echo os=linux
+  awk -F'[: ]+' '{sub(/^ +/,"")} $1 ~ /^(eth|en|wl|ww|em|ens|bond)[[:alnum:]_.-]+$/ && NF>=10 {
+    printf "%s%s %s %s", sep, $1, $2, $10; sep=","
+  } END {print ""}' /proc/net/dev 2>/dev/null | sed 's/^/net=/'
+  if [ "$full" = full ]; then
+    awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); print "release="$2; exit}' /etc/os-release 2>/dev/null
+    case "$(cat /sys/class/dmi/id/chassis_type 2>/dev/null)" in
+      8|9|10|14|30|31|32) echo device=Laptop ;;
+      *) echo device=Linux ;;
+    esac
+  fi
   cpus() { awk '/^cpu/{printf "%s %.0f %.0f\n", $1, $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null; }
   rapl=/sys/class/powercap/intel-rapl:0/energy_uj
   # CPU power only when this account can read the counter already: most distributions keep it
@@ -415,6 +434,10 @@ export function parseSh(text) {
       if (num(j.uptime) != null) more.uptime = num(j.uptime);
     } catch { /* a cut line: keep what the rest said */ }
   }
+  if (kv.device) out.device = kv.device.slice(0, 48);
+  if (kv.release) out.release = kv.release.slice(0, 36);
+  if (kv.os === "mac" && /^(1|2|4)$/.test(kv.pressure)) out.pressure = { 1: "Normal", 2: "Warning", 4: "Critical" }[kv.pressure];
+  if (kv.net) out.counters = kv.net;
   out.temp = temp[0]; out.tempFrom = temp[1];
   out.watts = watts[0]; out.wattsFrom = watts[1];
   return out;
@@ -664,7 +687,7 @@ export function shownKey(s) {
   if (!s) return "";
   const r = (v) => (v == null ? "" : Math.round(v));
   // The card draws a failed read's message too (not while names are hidden).
-  return [s.os, r(s.cpu), r(s.gpu), r(s.ram), r(s.disk), r(s.temp), s.tempFrom, r(s.watts), s.wattsFrom, r(s.cpuW), r(s.gpuW), s.error ?? "", moreKey(s.more)].join("|");
+  return [s.os, s.device, s.release, s.pressure, s.responseMs, r(s.net?.down), r(s.net?.up), r(s.cpu), r(s.gpu), r(s.ram), r(s.disk), r(s.temp), s.tempFrom, r(s.watts), s.wattsFrom, r(s.cpuW), r(s.gpuW), s.error ?? "", moreKey(s.more)].join("|");
 }
 
 // The hover card's figures, as coarse as it draws them (stats-row.js): a core's bar in its 14 px,

@@ -10,8 +10,9 @@
 // Helper folds are kept in shared `agents.helpersFolded` ({ address: folded }), so both draw the same.
 
 import { div, image, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { run, shared, setShared, layoutOptions } from "herdr";
+import { activityKind, statusColor } from "./profile.js";
 import { toggle as toggleUnread } from "./unread.js";
 import * as pins from "./agent-pins.js";
 import * as alias from "./alias.js";
@@ -109,13 +110,15 @@ export function icon(p, size, color) {
 // Sheet-side's mark. compact: a ! for blocked where a header already says "Needs you".
 // Every other state sits in a 14 px slot: a spinner, an idle ring, a done dot.
 export function status(t, a, compact = false) {
-  if (a.status === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
-    .bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_semibold().child(compact ? "!" : "Needs you");
+  const kind = a.failed ? "error" : a.status;
+  const color = statusColor(t, kind);
+  if (kind === "error" || kind === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
+    .bg(color + "26").text_color(color).text_size(10.5).font_semibold().child(compact ? "!" : kind === "error" ? "Error" : "Waiting");
   const slot = h_flex().w(14).flex_none().items_center().justify_center();
-  if (a.status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
+  if (a.status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(color).spin(900));
   const dot = div().size(7).rounded_full();
   if (a.status === "idle") return slot.child(dot.border(1.5).border_color(t.idle ?? t.dim));
-  return a.status === "done" ? slot.child(dot.bg(t.done)) : slot;
+  return a.status === "done" ? slot.child(dot.bg(color)) : slot;
 }
 
 // Agent address -> helpers folded (true) or shown (false), as the person last chose (as sheet-side).
@@ -150,7 +153,7 @@ function fold(t, a, subs, { folded, forced }, listed) {
     .flex_none()
     .items_center()
     .text_size(11.5)
-    .text_color(folded ? (t[top] ?? t.dim) : t.dim)
+    .text_color(folded ? (statusColor(t, top)) : t.dim)
     .when(!forced, (el) => el
       .h(18)
       .px(3)
@@ -186,7 +189,7 @@ export function agentRow(t, a, o) {
   const { name, more = null, full = false, machine = null, tip = "", when = 0, now = Date.now(), hovered = false,
     setHovered = () => {}, onMenu = () => {}, subs = [], helpers = NO_HELPERS, listed = new Map(), chip = null,
     compactMark = false, unified = false, pl = 8, h = 30 } = o;
-  const pic = icon(a.program, 15, t.foreground);
+  const pic = icon(a.program, 15, o.accent ?? t.foreground);
   const idle = a.status === "idle" && !a.focused;
   const isPinned = a.pinned;
   const pin = div()
@@ -268,7 +271,10 @@ export function agentRow(t, a, o) {
     // The icon folds the helpers too, unless one needs you.
     .when(Boolean(pic), (el) => el.child(div().id(`agent-fold-${a.address}`).flex_none()
       .when(subs.length > 0 && !helpers.forced, (el) => el.on_click(toggleHelpers(a, helpers.folded))).child(pic)))
-    .child(h_flex().flex_1().min_w(0).items_center().gap(5)
+    .child(o.subtitle ? v_flex().flex_1().min_w(0).gap(2)
+      .child(div().truncate().text_size(12.5).font_medium().text_color(idle ? t.muted : t.foreground).child(name))
+      .child(div().truncate().text_size(11).text_color(t.muted).child(o.subtitle))
+      : h_flex().flex_1().min_w(0).items_center().gap(5)
       .child(div().min_w(0).max_w(full && more ? 112 : 200).truncate().text_color(idle ? t.muted : t.foreground)
         .when(unified && a.status === "done", (el) => el.font_semibold()).child(name))
       .when(full && Boolean(more), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${more}`))))
@@ -309,5 +315,5 @@ export function subRow(t, s, o) {
     .child(div().flex_1().truncate().text_color(on || (unified && (st === "blocked" || st === "done")) ? t.foreground : t.muted)
       .when(unified && st === "done", (el) => el.font_semibold()).child(helperName(k, hidden)))
     .when(Boolean(chip), (el) => el.child(chip))
-    .child(status(t, { status: st }, compact));
+    .child(status(t, { status: activityKind(st, k) }, compact));
 }

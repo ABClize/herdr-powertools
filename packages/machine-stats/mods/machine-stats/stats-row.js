@@ -222,7 +222,7 @@ function card(s, t, { title, local, mod, namesHidden }) {
   const head = h_flex().gap(6).items_center().whitespace_nowrap()
     .child(svg(`mods/workspace-chrome/${local ? "monitor" : "server"}.svg`).size(13).flex_none().text_color(t.muted))
     .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(title))
-    .child(span([OS[s.os] ?? s.os ?? "?", m.uptime != null && upFor(m.uptime)].filter(Boolean).join(" · "), t.dim));
+    .child(span([s.release ?? OS[s.os] ?? s.os ?? "?", m.uptime != null && upFor(m.uptime)].filter(Boolean).join(" · "), t.dim));
   const rule = () => div().flex_none().w_full().h(1).bg(t.border);
 
   // "P-cores ▮▮▮▮▮▮  1.48 GHz": the boxes wrap under each other when a machine has many.
@@ -250,6 +250,7 @@ function card(s, t, { title, local, mod, namesHidden }) {
   const ram = section(
     heading(mod, "ram", "RAM", t, { detail: ramSizes && mono(sizeOf(m.ramTotal), t.muted), value: pct(s.ram), ink: load(s.ram).text }),
     bar(s.ram, load(s.ram).fill, t, BAR_H),
+    s.pressure && pair("Memory pressure", s.pressure),
     ramSizes && pair("Used", sizeOf(m.ramUsed, m.ramTotal)),
     ramSizes && pair("Free", sizeOf(m.ramTotal - m.ramUsed, m.ramTotal)),
     m.swapTotal > 0 && m.swapUsed != null && pair("Swap", usedOf(m.swapUsed, m.swapTotal)),
@@ -329,14 +330,18 @@ export function statsRow(s, t, { id = "local", compact = false, px = 8, namesHid
       .child(s?.error ? "stats unavailable" : "reading stats…");
   }
   const o = { id, mod, failed: Boolean(s.error), size };
-  const cpu = col("cpu", "CPU", s.cpu, "load", t, o);
-  const ram = col("ram", "RAM", s.ram, "load", t, o);
-  const disk = col("disk", diskLabel(s), s.disk, "disk", t, o);
+  const m = s.more ?? {};
+  const tip = (label, ...details) => s.error ? label + " · stale" :
+    [label, ...details].filter(Boolean).join(" · ");
+  const cpu = col("cpu", tip("CPU", s.release, m.uptime != null && upFor(m.uptime)), s.cpu, "load", t, o);
+  const ram = col("ram", tip("RAM", m.ramTotal != null && m.ramUsed != null && usedOf(m.ramUsed, m.ramTotal),
+    s.pressure && `Pressure: ${s.pressure}`), s.ram, "load", t, o);
+  const disk = col("disk", tip(diskLabel(s), m.diskFree != null && `${sizeOf(m.diskFree, m.diskTotal ?? m.diskFree)} free`), s.disk, "disk", t, o);
   const pair = (a, b) => h_flex().flex_1().min_w(compact ? PAIR_W_COMPACT : PAIR_W).gap(GAP).items_start().child(a).child(b);
   const row = h_flex().id(`stats-${id}`).flex_none().px(px).pt(3).pb(5).mb(2).gap_x(GAP).gap_y(6).items_start().text_size(size)
     .rounded(6).cursor_pointer().hover((st) => st.bg(t.hover))
     // Four columns: two pairs, which wrap into two lines on a very narrow sidebar.
-    .when(s.gpu != null, (el) => el.flex_wrap().child(pair(cpu, col("gpu", "GPU", s.gpu, "load", t, o))).child(pair(ram, disk)))
+    .when(s.gpu != null, (el) => el.flex_wrap().child(pair(cpu, col("gpu", tip("GPU", m.gpuName, m.gpuMHz != null && clock(m.gpuMHz)), s.gpu, "load", t, o))).child(pair(ram, disk)))
     // No GPU reading (no NVIDIA GPU on Linux or Windows): no GPU column, and three columns fit
     // down to the rail's width, so they stay on one line.
     .when(s.gpu == null, (el) => el.child(cpu).child(ram).child(disk));

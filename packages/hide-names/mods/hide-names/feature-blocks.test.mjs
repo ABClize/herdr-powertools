@@ -9,7 +9,7 @@ const layout = JSON.parse(readFileSync(new URL("../../../../layouts/herdr-powert
 function setup(readTextFile) {
   const values = { layout: "demo" }, calls = [];
   const host = {
-    readTextFile, platform: () => "darwin", appHome: () => "/fixture", layout: () => layout,
+    readTextFile, appHome: () => "/fixture", layout: () => layout,
     shared: name => values[name], setShared: (name, value) => { values[name] = value; },
     run: (command, { id }) => calls.push([command, id]),
   };
@@ -18,7 +18,7 @@ function setup(readTextFile) {
 }
 
 test("the active layout seeds shared preferences once, without other layout fields", async () => {
-  const saved = { spotify_mini: false, machine_stats: true, stats_interval: "60", container_discovery: false };
+  const saved = { machine_stats: true, stats_interval: "60", container_discovery: false };
   let reads = 0;
   const h = setup(async () => {
     reads++;
@@ -43,7 +43,7 @@ test("late migration cannot overwrite a change or an active layout switch", asyn
 });
 
 test("the status block shows only installed, enabled features and hides them without editing the layout file", async () => {
-  const h = setup(async path => path.includes("/spotify-mini/") ? null : "{}");
+  const h = setup(async () => "{}");
   assert.equal(h.find(layout, "status").content.props.manageFeatures, true);
   h.values[key] = { agent_usage: false, issues: false };
   await h.syncBlocks();
@@ -62,7 +62,7 @@ test("turning Issues off while it is the panel shown goes back to Files first", 
   const h = setup(async () => "{}");
   const block = h.find(layout, "issues"), body = h.find(layout, "panel-body");
   assert.equal(block.hidden, true);
-  h.values[key] = { agent_usage: false, machine_stats: false, database_explorer: false, spotify_mini: false, issues: false };
+  h.values[key] = { agent_usage: false, machine_stats: false, database_explorer: false, issues: false };
   block.hidden = false;
   try {
     await h.syncBlocks();
@@ -79,7 +79,7 @@ test("late manifest replies do not show disabled blocks", async () => {
   const h = setup(async () => "{}");
   h.values[key] = {};
   const pending = h.syncBlocks();
-  h.values[key] = { agent_usage: false, machine_stats: false, database_explorer: false, spotify_mini: false, issues: false };
+  h.values[key] = { agent_usage: false, machine_stats: false, database_explorer: false, issues: false };
   await pending;
   assert.deepEqual(h.calls, []);
 });
@@ -91,7 +91,7 @@ test("a live layout update adds Issues after the status mod has checked the old 
   const body = h.find(old, "panel-body");
   body.children = body.children.filter(child => child.id !== "issues");
   h.host.layout = () => old;
-  h.values[key] = { machine_stats: false, database_explorer: false, agent_usage: false, spotify_mini: false };
+  h.values[key] = { machine_stats: false, database_explorer: false, agent_usage: false };
   h.followBlocks(owner, cx);
   await settle();
   assert.deepEqual(h.calls, []);
@@ -116,12 +116,12 @@ test("watch only for missing enabled packages, and release the watch on disable"
     pending.cancel = () => { cancels++; resolve([]); };
     return pending;
   };
-  h.values[key] = { machine_stats: false, database_explorer: false, agent_usage: false, issues: false };
+  h.values[key] = { machine_stats: false, database_explorer: false, agent_usage: false, issues: true };
   h.followBlocks(owner, cx);
   h.followBlocks(owner, cx);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(watches, 1);
-  h.values[key].spotify_mini = false;
+  h.values[key].issues = false;
   h.followBlocks(owner, cx);
   await Promise.all(tasks);
   assert.equal(cancels, 1);

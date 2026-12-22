@@ -15,6 +15,7 @@
 // switch is off.
 
 import { panes, spaces, focused, layoutOptions, machines } from "herdr";
+import { failures } from "./profile.js";
 import { tree, labelsOf, nameUnder, helperChoices, helpersOf, kidStatus, agentRow, subRow, RANK } from "./agent-row.js";
 import { openAgentMenu } from "./agent-menu.js";
 import * as pins from "./agent-pins.js";
@@ -58,7 +59,9 @@ export function agentSnapshot(raw, all, unread) {
     if (RANK[status] > RANK[own.status]) own.status = status;
     activity.set(a.space, own);
   }
-  return { list, all, listed, activity };
+  const errors = failures(list, all);
+  for (const id of errors.spaces) activity.get(id).status = "error";
+  return { list: list.map(a => errors.failed.has(a.address) ? { ...a, failed: true } : a), all, listed, activity };
 }
 
 // The agents grouped by space, in the order of `list` with pinned ones first, leaving out kept

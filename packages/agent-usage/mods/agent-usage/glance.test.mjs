@@ -133,7 +133,7 @@ test("the sidebar scrolls past six readings, remembers automatic heights and res
   const host = { layout: () => block, run: (_cmd, { px }) => { block.size.px = px; },
     localStorage: { setItem: (k, v) => store.set(k, v), getItem: k => store.get(k), removeItem: k => store.delete(k) } };
   const { mod } = widget({}, host);
-  for (const [rows, height] of [[3, 84], [4, 104], [5, 124], [6, 144], [9, 144]]) {
+  for (const [rows, height] of [[1, 42], [2, 62], [3, 84], [4, 104], [5, 124], [6, 144], [9, 144]]) {
     mod.fitBlock(rows);
     assert.equal(block.size.px, height);
     assert.equal(mod.scrollRows(Array(rows)), rows > 6);

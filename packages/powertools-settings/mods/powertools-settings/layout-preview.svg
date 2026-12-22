@@ -40,7 +40,7 @@
     <path d="M50 32h40v2H50zm0 6h33v2H50zm0 6h46v2H50zm0 12h38v2H50zm0 6h28v2H50zm0 12h44v2H50zm0 6h20v2H50z"/>
     <!-- Git panel: branch, graph and refs, commits, changes -->
     <path d="M123 29h12v2h-12zm30 0h13v2h-13zm-20 15h30v2h-30zm0 6h22v2h-22zm0 4h28v2h-28zm0 8h24v2h-24zm0 6h20v2h-20zm-10 9h30v2h-30zm0 5h24v2h-24zm40-5h3v2h-3zm-5-54h9v2h-9z"/>
-    <!-- status row: left, then Spotify, back and forward, quick actions -->
-    <path d="M50 93h12v2H50zm16 0h8v2h-8zm64 0h14v2h-14zm18 0h8v2h-8zm11 0h5v2h-5z"/>
+    <!-- status row: left, then back and forward, quick actions -->
+    <path d="M50 93h12v2H50zm16 0h8v2h-8zm82 0h8v2h-8zm11 0h5v2h-5z"/>
   </g>
 </svg>

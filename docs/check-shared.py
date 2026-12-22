@@ -13,10 +13,12 @@ USAGE_PANEL = (
 )
 
 COPIES = {
+    **{name: {"tabs-names", "pane-names", "mark-agents-unread"} for name in ("dev.svg", "research.svg", "writer.svg")},
+    "profile.js": {"tabs-names", "pane-names", "mark-agents-unread", "spaces-sidebar", "hide-names"},
     **{file: {"agent-usage", "powertools-settings"} for file in USAGE_PANEL},
     "alias.js": {"powertools-settings", "hide-names", "tabs-names", "pane-names", "toast-names", "spaces-sidebar", "mark-agents-unread", "agent-usage", "back-and-forward", "side-names", "machine-stats", "go-to"},
     "fieldkeys.js": {"file-editor", "project-search", "go-to-file", "go-to", "database-explorer"},
-    "attention.js": {"mark-agents-unread", "go-to"},
+    "attention.js": {"mark-agents-unread", "go-to", "hide-names"},
     "remote.js": {"file-editor", "project-search"},
     "external-apps.js": {"file-explorer", "project-search", "spaces-sidebar"},
     "app-config.js": {"file-explorer", "project-search", "spaces-sidebar", "powertools-settings"},
@@ -25,7 +27,7 @@ COPIES = {
     "stats-row.js": {"machine-stats", "spaces-sidebar"},
     # The icons stats-row.js draws: svg() reads a mod's pictures from its own folder.
     **{f"stat-{name}.svg": {"machine-stats", "spaces-sidebar"} for name in ("cpu", "gpu", "ram", "disk", "power", "temp")},
-    "shortcut.js": {"spaces-sidebar", "mark-agents-unread", "file-editor", "file-explorer", "pane-menu", "spotify-mini"},
+    "shortcut.js": {"hide-names", "tabs-names", "spaces-sidebar", "mark-agents-unread", "file-editor", "file-explorer", "pane-menu", "spotify-mini"},
     # The agent rows, their menu, unread marks and instant pins: drawn by the agents list, and by the
     # spaces sidebar under each space while the layout's Agents option is "spaces".
     **{name: {"mark-agents-unread", "spaces-sidebar"} for name in ("agent-row.js", "agent-menu.js", "agent-pins.js", "unread.js", "read.svg", "unread.svg", "tasks.js", "task-data.js", "task-processes.mjs")},

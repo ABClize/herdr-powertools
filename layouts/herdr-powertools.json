@@ -225,7 +225,7 @@
       "kind": "choice",
       "label": "Helpers",
       "description": "How an agent's helpers start, in the list or under its space. Your own folds are kept.",
-      "default": "show",
+      "default": "folded",
       "choices": [
         {
           "value": "show",
@@ -277,7 +277,7 @@
           "id": "usage-side",
           "type": "block",
           "size": {
-            "px": 62
+            "px": 42
           },
           "content": {
             "mod": "agent-usage",
@@ -325,7 +325,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "size": {
-            "px": 32
+            "px": 28
           },
           "content": {
             "mod": "side-names",
@@ -529,20 +529,6 @@
               "size": {
                 "weight": 1
               }
-            },
-            {
-              "id": "spotify-status",
-              "type": "block",
-              "content": {
-                "mod": "spotify-mini",
-                "props": {
-                  "statusBlock": "spotify-status"
-                }
-              },
-              "size": {
-                "px": 32
-              },
-              "hidden": true
             },
             {
               "id": "back-forward",

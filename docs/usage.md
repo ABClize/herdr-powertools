@@ -166,7 +166,7 @@ Press `r` on the dashboard and look in **Subscriptions → Additional sources**.
 
 #### Simple mode
 
-Turn on **Agent Usage → Collection → Simple mode** if you only need quotas and forecasts. The sidebar still shows the most urgent limit for each subscription. Click it or use the usual shortcut to see **all** current windows, including weekly and five-hour limits for the same account. Each bar shows the percentage used and the short vertical mark shows an even pace. Below it you’ll see the projection or expected run-out time and when the limit resets.
+Turn on **Agent Usage → Collection → Simple mode** if you only need quotas and forecasts. The sidebar keeps the weekly Codex limit and the most urgent limit for each other subscription. Click it or use the usual shortcut to see **all** current windows, including weekly and five-hour limits for the same account. The Codex sidebar bar shows the remaining share. Dashboard bars show usage. The short vertical mark shows an even pace. Below it you’ll see the projection or expected run-out time and when the limit resets.
 
 ![Compact Agent Usage dialog with weekly, monthly and five-hour limits](images/usage-simple.webp)
 
@@ -227,12 +227,11 @@ If Codex briefly reports a later reset and then returns to the original window, 
 
 ## The sidebar widget
 
-Each subscription gets a row for its most urgent limit. Click the readings to open the dashboard or the compact list in [Simple mode](#simple-mode). The widget starts at 62 px, grows to 84 px for three rows and reaches 144 px for six. Extra rows scroll. A custom height stays in place.
+The Rainpond sidebar shows the Codex weekly limit as a remaining percentage and a reset countdown. The bar shrinks as the quota is spent. Its marker shows how much would remain at an even pace. Other subscriptions show their most urgent limit. Click the readings to open the dashboard or the compact list in [Simple mode](#simple-mode). The widget uses 42 px for one reading, 62 px for two, 84 px for three and up to 144 px for six. Extra rows scroll. A custom height stays in place.
 
-- **Forecast.** The footer highlights the limit expected to run out first. Exhausted limits keep their 100% bars. If all are exhausted the forecast stays blank. When all readings are fresh with room to spare and no recent surge, it says “both will last” or “all will last”.
-- **Hover.** Point at a row to preview its forecast or reset time. Move away to restore the summary. In the collapsed sidebar, hover a logo or percentage.
-- **Freshness.** Claude, Copilot, Antigravity, Codex CLI and imported readings older than six hours appear dimmed. The footer prioritizes fresh forecasts. After the last known window resets, **Awaiting reading** appears until the next report. An agent that has never reported a quota has no limit row. A fresh 0% is a valid reading.
-- **Refresh.** Click the refresh icon for an immediate local poll. While Herdr is active, the widget checks Claude and Copilot caches and imported files every minute, Codex every five minutes. It also receives dashboard results. The widget skips agents disabled in **Collection**. Imported files remain independent. [Online checks](#online-quota-checks) have separate switches.
+- **Hover.** Point at a row to see the quota window, reset time and age of the reading. Open the dashboard for forecasts.
+- **Freshness.** Claude, Copilot, Antigravity, Codex CLI and imported readings older than six hours appear dimmed. After the last known window resets, **Awaiting reading** appears until the next report. An agent that has never reported a quota has no limit row. A fresh 0% is a valid reading.
+- **Refresh.** Hover over the widget and click the refresh icon that replaces the first logo for an immediate local poll. In the collapsed sidebar the icon appears below the readings. While Herdr is active, the widget checks Claude and Copilot caches and imported files every minute, Codex every five minutes. It also receives dashboard results. The widget skips agents disabled in **Collection**. Imported files remain independent. [Online checks](#online-quota-checks) have separate switches.
 
 ## Keys
 

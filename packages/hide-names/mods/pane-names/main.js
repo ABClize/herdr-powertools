@@ -14,9 +14,10 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, layout, shared, spaces } from "herdr";
+import { terminals, panes, props, run, theme, home, layout, shared, spaces } from "herdr";
 // names: a made-up folder, branch and name while shared `names.hidden` is on.
 import * as alias from "./alias.js";
+import { activity, roleFor, roleStyle } from "./profile.js";
 
 // names: where the layout puts the header, for the side-button target below. Match the first
 // visible tab frame, including the active child of a stack.
@@ -108,19 +109,21 @@ export default class Pane extends View {
     const p = all.find(p => p.pane === pane);
     if (!p) return div();
     const base = theme();
+    const term = p.terminal && (p.status || p.program?.agent || p.app) ? terminals().find(x => x.address === p.terminal) : null;
+    const role = roleStyle(roleFor(p, term), base, "pane-names");
     const background = p.program_background;
     const t = background ? programInk(base, background) : base;
     // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.
     const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
-    const real = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
+    const real = p.name || role?.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
     // names: never the terminal's own title while hidden; a mod pane's name stays.
     const hidden = shared("names.hidden") === true;
-    const name = !hidden || !p.terminal ? real : p.name ? alias.label(p.name, p.program?.name) : p.program?.name || "terminal";
+    const name = !hidden || !p.terminal ? real : p.name ? alias.label(p.name, p.program?.name) : role?.name || p.program?.name || "terminal";
     const where = hidden ? alias.path(p.cwd, home(), spaces().find((s) => s.tabs?.some((c) => c.id === p.tab))?.name) : folder(p.cwd);
     const branch = hidden ? alias.branch(p.branch) : p.branch;
     const bottom = paneFrame(layout())?.header?.position === "bottom";
-    const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
-    const st = p.status;
+    const pic = role ? icon({ icon: role.icon, tint: true }, 15, role.color) : icon(p.program, 14, p.focused ? t.foreground : t.dim);
+    const state = activity(p.status, term, base);
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
@@ -133,7 +136,7 @@ export default class Pane extends View {
       .on_click(() => run("pane.focus", { pane }))
       // names: mod panes keep their own side-button handlers.
       .when(Boolean(p.terminal) && terminalHistory, el => el.relative().child(terminalHistoryTarget(bottom)))
-      .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(p.focused || background ? 1 : 0.6).child(pic)))
+      .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(role || p.focused || background ? 1 : 0.6).child(pic)))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .when(p.zoomed, el => el.child(h_flex().id(`ph-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(6)
         .bg(t.accent + "24").text_size(11).font_medium().text_color(t.accent).cursor_pointer()
@@ -143,9 +146,9 @@ export default class Pane extends View {
         .child(`Zoomed · ${all.filter(o => o.tab === p.tab).length} panes`)))
       // names: `where` and `branch` are made up while hidden.
       .child(div().flex_1().truncate().text_color(t.dim).child(branch ? `${where} · ${branch}` : where))
-      .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
-      .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
+      .when(state.mark === "spin", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(state.color).spin(900)))
+      .when(state.mark === "!" || state.label === "Needs reply", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(state.color + "26").text_size(10.5).font_semibold().text_color(state.color).child(state.label)))
+      .when(state.label === "Done", el => el.child(div().size(7).flex_none().rounded(4).bg(state.color)))
       .when(this.hovered, el => el
         .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
         .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))

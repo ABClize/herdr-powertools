@@ -79,7 +79,7 @@ export default class SheetSide extends View {
   footer(t, narrow) {
     const machine = spaces().find(s => s.active)?.machine ?? null;
     // names: made up while hidden; this computer's label stays.
-    const label = machine ? (shared("names.hidden") === true ? alias.machine(machine) : machine) : "This computer";
+    const label = machine ? (shared("names.hidden") === true ? alias.machine(machine) : machine) : (shared("names.hidden") === true ? "Local" : shared("machine-stats")?.machines?.[""]?.device || "This computer");
     const openMachines = () => openOverlay({ mod: "side-names", kind: "popup", width: 220, height: 320,
       props: { menu: "machines" } });
     const { app, mode } = updates();

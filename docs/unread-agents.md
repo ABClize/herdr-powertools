@@ -8,7 +8,13 @@ The package folder and mod ID are still `mark-agents-unread`. Existing layouts, 
 
 ## Find an agent
 
-Use the sort button beside **Agents** to switch between **Priority** and **Grouped by space**. Priority groups agents under **Needs you**, **Done**, **Working** and **Idle**. Pinned agents come first in either view. Click a group heading to fold or expand it.
+The Rainpond status bar shows red **Error**, orange **Waiting**, blue **Working** and green **Done** counts. The sidebar and tabs use the same colors. Gray means idle. Empty counts disappear. Hover to see up to eight agents in each group with workspace, remote machine and time in the current state. A dash means the time is unknown. Click to cycle through the group. A helper without its own pane opens in a peek.
+
+Hover over a remote warning for the connection reason and click to open **Settings → Machines**. The Spaces sidebar supplies the connection check. A successful check clears the warning.
+
+The priority list puts waiting agents above pins. Click the **waiting** or **done** summary next to **Agents** to jump to the next item. The second line shows the device and project, with an action such as **Approval**, **Sign in** or **Reply** when the agent reports one. A general wait shows **Needs you**. Existing Herdr notifications still apply.
+
+Use the sort button beside **Agents** to switch between **Priority** and **Grouped by space**. Priority groups agents under **Error**, **Waiting**, **Done**, **Working** and **Idle**. Pinned agents come first in either view. Click a group heading to fold or expand it.
 
 - **Jump to an agent.** Click its row. Cmd+Alt+1 through Cmd+Alt+9 select the first nine agents in list order. The Windows shortcuts are Alt+Shift+1 through Alt+Shift+9.
 - **Jump to the next agent needing attention.** Cmd+Alt+P (Windows Alt+Shift+P) runs `mark-agents-unread.next-attention`. It steps through waiting agents, then finished and manually unread replies, in the same order as [Go To](go-to.md). Returning from another pane clears the unread mark and keeps your place for the next jump. If the only unread agent is already focused, selecting it again leaves the mark in place. This works with either sidebar arrangement. The command palette calls it **Go to Next Agent Needing Attention**.

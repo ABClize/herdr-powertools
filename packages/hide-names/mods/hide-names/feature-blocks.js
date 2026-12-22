@@ -1,12 +1,10 @@
 // The status row stays mounted when the sidebar or an optional feature is hidden.
 // Keep the layout file's hidden defaults so Herdr can load it without these packages.
-import { platform } from "os";
 import { appHome, layout, readTextFile, run, shared, setShared, watchFolder } from "herdr";
 
 const KEY = "powertools.features";
 const blocks = [
   ["database_explorer", "database", "database-explorer"],
-  ["spotify_mini", "spotify-status", "spotify-mini"],
   ["machine_stats", "machine-stats", "machine-stats"],
   ["agent_usage", "usage-side", "agent-usage"],
   ["issues", "issues", "issues"],
@@ -37,7 +35,7 @@ export async function importFeatures() {
   const text = await readTextFile(appHome() + "/settings.json");
   const old = JSON.parse(text ?? "{}")?.layouts?.[name] ?? {};
   const prefs = {};
-  for (const key of ["spotify_mini", "machine_stats", "agent_usage", "container_discovery"]) {
+  for (const key of ["machine_stats", "agent_usage", "container_discovery"]) {
     if (typeof old[key] === "boolean") prefs[key] = old[key];
   }
   if (["10", "30", "60"].includes(old.stats_interval)) prefs.stats_interval = old.stats_interval;
@@ -47,18 +45,16 @@ export async function importFeatures() {
 // Only check a manifest for a block whose visibility needs to change. Missing
 // blocks reject both show and hide, even when a saved Show click exists.
 export async function syncBlocks() {
-  const mac = ["darwin", "macos"].includes(platform());
   const name = shared("layout");
   const prefs = shared(KEY);
   if (!prefs) return false;
   const tree = layout();
   const missing = await Promise.all(blocks.map(async ([key, id, mod]) => {
     const block = find(tree, id);
-    const supported = key !== "spotify_mini" || mac;
-    const on = supported && prefs[key] !== false;
+    const on = prefs[key] !== false;
     if (block?.content?.mod !== mod || Boolean(block.hidden) !== on) return;
     const manifest = await readTextFile(appHome() + "/mods/" + mod + "/mod.json").catch(() => null);
-    if (shared("layout") !== name || (supported && shared(KEY)?.[key] !== false) !== on) return;
+    if (shared("layout") !== name || (shared(KEY)?.[key] !== false) !== on) return;
     if (manifest == null) return on;
     // A panel turned off while it is the one shown gives its place to the stack's first.
     const stack = on ? null : stackShowing(layout(), id);

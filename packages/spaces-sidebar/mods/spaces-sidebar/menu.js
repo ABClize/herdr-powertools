@@ -9,7 +9,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, spaces, shared, setShared, window } from "herdr";
+import { run, props, knownAgents, closeOverlay, openOverlay, theme, keys, spaces, shared, setShared, window } from "herdr";
 import { formatShortcut } from "./shortcut.js";
 import { applyStyle, quickChoices, removeImport, styleFor } from "./appearance.js";
 import { customMark, ink, spaceTile } from "./marks.js";
@@ -57,10 +57,32 @@ function change(fn) {
   model.save(m);
 }
 
+function codexRows(target, resume, launchers = []) {
+  if (!target.local || target.on) return [];
+  // Use the same local program definition as the + menu. It may be a wrapper or a CLI profile.
+  const items = [];
+  for (const role of ["Dev", "Research", "Writer"]) {
+    const launcher = launchers.find(a => a.key === "codex-" + role.toLowerCase() && a.installed);
+    if (!launcher?.run?.length) continue;
+    items.push({
+      label: (resume ? "Resume as " : "New ") + role + (resume ? "…" : ""),
+      icon: resume ? "clock" : "play",
+      act: () => {
+        const sp = spaces().find(s => s.id === target.id && !s.machine);
+        if (!sp) return;
+        const argv = [...launcher.run];
+        if (resume) argv.push("resume");
+        run("tab.new", { space: sp.id, folder: sp.folder, argv });
+      },
+    });
+  }
+  return items;
+}
+
 // Rows: { label, icon, act, hint?, rule? (a line above), many? (one of a list that may be long),
 // quick? (a row of recent colors or icons) }
 // and { section } (a heading, not a choice).
-function rows(p, apps, adminer) {
+function rows(p, apps, adminer, launchers) {
   const tg = p.target ?? {};
   const m = model.load();
   const worktree = (action, size) => () => openOverlay({ mod: "worktree", kind: "dialog", ...size, props: { space: tg.id, action } });
@@ -78,13 +100,25 @@ function rows(p, apps, adminer) {
   const fake = names.hidden() ? names.folderNames(model.folders(m)) : null;
   // A folder as the lists name it: with the folders it is in ("Work / Clients").
   const shown = (id) => model.path(m, id, (g) => fake?.get(g.id) ?? g.name);
+  // Use the space's start folder, even if its first shell has since changed directory.
+  // Profile choice is explicit: the Codex history picker filters by cwd, not profile.
+  if (p.menu === "codex-resume") {
+    return [
+      { section: "Choose a profile, then a session" },
+      ...codexRows(tg, true, launchers),
+    ];
+  }
   if (p.menu === "space") {
+    const roles = codexRows(tg, false, launchers);
     const at = model.folderOf(m, tg.id);
     const opts = { kids: tg.kids ?? [], keys: p.keys ?? {} };
     const move = (dest) => () => change((m) => model.file(m, tg.id, dest, opts));
     const actions = tg.open ? external.choices(apps, tg.open, { reveal: false }) : [];
     return [
-      { label: "Rename", icon: "square-pen", hint: shortcut("space.rename", tg.id), act: () => run("space.rename", { id: tg.id }) },
+      ...roles,
+      ...(roles.length ? [{ label: "Resume Codex…", icon: "clock", hint: "›",
+        act: () => openMenu("codex-resume", { id: tg.id, local: true }, {}) }] : []),
+      { label: "Rename", rule: Boolean(tg.local), icon: "square-pen", hint: shortcut("space.rename", tg.id), act: () => run("space.rename", { id: tg.id }) },
       ...(tg.git ? [
         { label: "New worktree", icon: "git-branch", act: worktree("new", small) },
         { label: "Open worktree", icon: "git-branch", act: worktree("open", { width: 560, height: 480 }) },
@@ -166,6 +200,13 @@ export default class Menu {
     this.handle.focus();
     this.scroll = ScrollHandle.new();
     const p = props();
+    if (p?.target?.local && !p.target.on && ["space", "codex-resume"].includes(p.menu)) {
+      cx.spawn(async cx => {
+        try { this.launchers = await knownAgents({ on: null }); }
+        catch { this.launchers = []; }
+        cx.notify();
+      });
+    }
     const lookup = p?.menuId === lastMenu && adminerLookup;
     if (lookup) cx.spawn(async cx => {
       const urls = await lookup;
@@ -186,7 +227,7 @@ export default class Menu {
   render() {
     const t = theme();
     const p = props() ?? {};
-    const list = rows(p, this.apps, this.adminer);
+    const list = rows(p, this.apps, this.adminer, this.launchers);
     const choices = list.filter((r) => r.act);
     const at = Math.max(0, choices.findIndex(r => (r.key ?? r.label) === this.selected));
     const active = choices[at];

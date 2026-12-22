@@ -23,6 +23,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, props, home, nextCommand, notify, checking } from "herdr";
+import { networkRow } from "./telemetry.js";
 import * as model from "./model.js";
 import { needsGit, sh } from "./sh.js";
 import * as opening from "./open.js";
@@ -39,6 +40,7 @@ import { UnderSpaces, under, agentSnapshot, agentOrder } from "./agents.js";
 import AgentMenu from "./agent-menu.js";
 import { marks } from "./unread.js";
 import { RANK } from "./agent-row.js";
+import { statusColor } from "./profile.js";
 
 const MOD = "spaces-sidebar";
 const machineOf = model.machineOf;
@@ -117,7 +119,7 @@ const gitEnabled = () => (shared("powertools.features") ?? {}).space_git !== fal
 const STACK_POLL = 15000;
 const STACK_FIND = 300000;
 
-// Read refs without scanning the worktree or waking the index watch. Stream
+// Read refs and a read-only status count without waking the index watch. Stream
 // paths straight from Git with NUL separators. Command substitution would
 // eat trailing newlines in a folder's name.
 const GIT_STATE = `export LC_ALL=C
@@ -127,9 +129,14 @@ git rev-parse --path-format=absolute --git-common-dir || exit 1
 printf '\\0'
 git symbolic-ref -q HEAD || [ "$?" = 1 ] || exit 1
 printf '\\0'
-git rev-list --left-right --count 'HEAD...@{upstream}' || echo '0 0'`;
+git rev-list --left-right --count 'HEAD...@{upstream}' || echo '0 0'
+# Count one line per change (including renames). No file names cross the mod boundary.
+# Discard partial output on failure; no optional index write or lazy fetch.
+printf '\\0'
+{ GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 git -c status.showStash=false status --porcelain=v1 --no-branch --untracked-files=all --no-ahead-behind --ignore-submodules=dirty 2>/dev/null && echo OK; } |
+  awk 'END { if ($0=="OK") print NR-1 }'`;
 
-// Four sequential reads, each previously allowed 30 seconds. On a remote
+// Keep the original overall budget for refs and the optional count. On a remote
 // machine the core stops the whole process group. Herdr 0.1.21 only kills
 // the direct child locally. Let timeout signal the group five seconds earlier.
 // Use TERM first. Ubuntu's uutils 0.10 sends KILL only to the immediate child.
@@ -170,13 +177,28 @@ function cutout(el, selected, t, radius) {
   return div().rounded(radius).bg(t.chrome).child(selected ? ring.bg(t.selected) : ring);
 }
 
+// Share only fixed descriptions. Core errors can contain SSH commands, addresses and login URLs.
+export function connectionReason(machine) {
+  const why = String(machine.why ?? "");
+  if (machine.state === "needs_login") return "Sign-in required";
+  if (/different core answers/i.test(why)) return "Core identity changed";
+  if (/host key verification failed|host identification has changed/i.test(why)) return "Host identity check failed";
+  if (/permission denied|authentication failed/i.test(why)) return "Authentication failed";
+  if (/could not resolve|no such host|name resolution/i.test(why)) return "Host name could not be resolved";
+  if (/refused/i.test(why)) return "Connection refused";
+  if (/timeout|timed out|deadline exceeded/i.test(why)) return "Connection timed out";
+  if (/no route|network is unreachable/i.test(why)) return "No network route";
+  if (/connection (closed|reset)|broken pipe/i.test(why)) return "Connection closed";
+  return machine.state === "disconnected" ? "Disconnected" : "Core unreachable";
+}
+
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
-  return status === "blocked" || status === "done" ? "●" : "·";
+  return status === "error" || status === "blocked" || status === "done" ? "●" : "·";
 }
 
 export function tone(t, status) {
-  return t[status] ?? t.unknown;
+  return statusColor(t, status);
 }
 
 // The spaces of `want` that a write from order `from` moves: not those that keep their order, and
@@ -516,6 +538,12 @@ export default class Spaces extends View {
         if (r.code === 0) {
           this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary);
           this.machinesLoaded = true;
+          // Use confirmed Core failures, never infer a disconnect from a layout still loading.
+          const alerts = this.machines.filter(m => m.name &&
+            ["unreachable", "disconnected", "offline", "needs_login"].includes(m.state))
+            .map(m => ({ name: m.name, login: m.state === "needs_login", reason: connectionReason(m) }));
+          const key = "spaces.connectionAlerts";
+          if (JSON.stringify(alerts) !== JSON.stringify(shared(key) ?? [])) setShared(key, alerts);
           // Connected again (another copy or Herdr's own sidebar may have re-paired it): its
           // reconnect record has served, unless a reconnect of this copy's is still running.
           let repaired = false;
@@ -642,11 +670,12 @@ export default class Spaces extends View {
         return;
       }
       const fields = r.stdout.split("\0");
-      const [top, repo, head, counts] = fields.map(field => field.replace(/\n$/, ""));
-      if (fields.length !== 4 || !top || !repo || !/^\d+\s+\d+$/.test(counts)) throw new Error("Incomplete Git state");
+      const [top, repo, head, counts, changes] = fields.map(field => field.replace(/\n$/, ""));
+      if ((fields.length !== 4 && fields.length !== 5) || !top || !repo || !/^\d+\s+\d+$/.test(counts)) throw new Error("Incomplete Git state");
       const branch = head ? head.replace(/^refs\/heads\//, "") : "(detached)";
       const [ahead, behind] = counts.split(/\s+/).map(Number);
       this.git[key] = { name: repoName(repo), branch, ahead, behind, repo: JSON.stringify([on, repo]), top, linked: repo !== `${top}/.git` };
+      if (/^[1-9]\d*$/.test(changes)) this.git[key].changes = Number(changes);
       if (!on) this.watch(repo, cx);
     } catch {
       if (!(key in this.checked)) return;
@@ -997,17 +1026,28 @@ export default class Spaces extends View {
     const sample = m => (showStats ? currentStats(shared(STATS_KEY), m) : null);
     const statsFor = m => {
       const s = sample(m);
-      return s ? [statsRow(s, t, { machine: m ?? null, id: m ?? "local", namesHidden: names.hidden(), mod: MOD })] : [];
+      if (!s) return [];
+      const id = m ?? "local";
+      const rows = [statsRow(s, t, { machine: m ?? null, id, namesHidden: names.hidden(), mod: MOD })];
+      if (s.os === "mac" || s.os === "linux") rows.push(networkRow(s, t, id, this.width < 232));
+      return rows;
     };
     // A machine's power and temperature, at the right of its header line. Nothing when it tells neither.
     const sideFor = m => statsSide(sample(m), t, { mod: MOD });
+    const localName = names.hidden() ? "Local" : sample(null)?.device || (window()?.platform === "macos" ? "Mac" : "Local");
+    const deviceIcon = m => {
+      const type = sample(m)?.device ?? "";
+      if (/Laptop|MacBook/.test(type)) return "mods/spaces-sidebar/laptop.svg";
+      if (/^Mac mini/.test(type)) return "mods/spaces-sidebar/desktop.svg";
+      return "mods/workspace-chrome/" + (m ? "server" : "monitor") + ".svg";
+    };
     if (!remote.length) {
       const all = this.section(top, t, collapsed);
       // With only this computer there is no machine header: the row brings a label of its own, drawn as one.
       const row = statsFor(null);
       const stats = row.length ? [h_flex().id("machine-local-stats-label").h(26).flex_none().px(8).gap(7).items_center().text_size(11).text_color(t.dim)
-        .child(svg("mods/workspace-chrome/monitor.svg").size(13).flex_none())
-        .child(div().flex_1().truncate().child("This computer"))
+        .child(svg(deviceIcon(null)).size(14).flex_none())
+        .child(div().flex_1().truncate().child(localName))
         .children([sideFor(null)].filter(Boolean)), ...row] : [];
       if (loading(null) && !all.length) return [...stats, loadingRow(null)];
       const at = all.findIndex(p => p.reveal);
@@ -1015,6 +1055,13 @@ export default class Spaces extends View {
       return [...stats, ...all.map(p => p.el)];
     }
     const machineNames = [null, ...remote];
+    const statuses = new Map();
+    for (const space of spaces()) {
+      const id = space.machine ?? null;
+      const status = this.activity.get(space.id)?.status;
+      if (status === "error" || (status === "blocked" && statuses.get(id) !== "error") ||
+          (status === "done" && !statuses.has(id))) statuses.set(id, status);
+    }
     return machineNames.flatMap((m) => {
       const mine = this.section(top, t, collapsed, m);
       const repair = this.reconnecting[m];
@@ -1026,10 +1073,13 @@ export default class Spaces extends View {
       const shownM = names.machine(m);
       const shownLogin = login && `hc machine login ${shownM}`;
       const folded = this.folded.has(m);
-      const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
-      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
+      const icon = svg(deviceIcon(m)).size(14).flex_none().text_color(connected ? t.muted : t.dim);
+      const alert = (folded || collapsed) && statuses.get(m);
+      const sampleNow = sample(m);
+      const hot = sampleNow && (sampleNow.error || sampleNow.disk >= 95 || sampleNow.ram >= 90 || sampleNow.cpu >= 90);
+      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(alert ? tone(t, alert) : connected ? t.ansi2 : t.dim);
       // The same test as the stats row's, below: no figures beside a login note or a rebuilt machine.
-      const side = !collapsed && connected && !rebuilt && !login ? sideFor(m) : null;
+      const side = !collapsed && !folded && connected && !rebuilt && !login ? sideFor(m) : null;
       const head = h_flex().id(`machine-${m ?? "local"}`).on_mouse_down("right", () => this.menu("root", { machine: m })).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${shownM} needs a login: run ${shownLogin}. Click for Copy.` : m ? `${shownM} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
@@ -1043,8 +1093,11 @@ export default class Spaces extends View {
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
         .when(!collapsed, el => el.child(icon))
-        .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
-        .when(!collapsed, el => el.child(div().flex_1().truncate().child(shownM ?? "This computer"))
+        .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m || alert), el => el.child(badge))))
+        .when(!collapsed, el => el.child(div().flex_1().truncate().font_medium().text_color(t.foreground).child(shownM ?? localName))
+          .when(Boolean(alert), el => el.child(div().text_color(tone(t, alert)).child(alert === "error" ? "Error" : alert === "blocked" ? "Waiting" : "Unread")))
+          .when(Boolean(folded && hot && connected), el => el.child(div().text_color(t.blocked).child("⚠")))
+          .when(connected && !folded && this.width >= 246, el => el.child(div().text_color(t.dim).text_size(10).child(m ? "Remote" : "Local")))
           .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
             .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
@@ -1075,7 +1128,7 @@ export default class Spaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const stats = connected && !rebuilt && !login ? statsFor(m) : [];
+      const stats = !folded && connected && !rebuilt && !login ? statsFor(m) : [];
       const items = [cell(head), ...guidance, ...stats, ...(folded ? [] : mine.length ? mine.map(p => p.el) : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = folded ? -1 : mine.findIndex(p => p.reveal);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + stats.length + first;
@@ -1098,12 +1151,13 @@ export default class Spaces extends View {
       const text = a.toLowerCase();
       return text === fullName || text === label;
     };
-    const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
+    const branch = same(raw) ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
     // Hide names: decided on the real names, drawn made up.
     const where = [repo && names.repo(repo), branch && names.branch(branch)].filter(Boolean).join(" \u00b7 ");
     const counts = [g.ahead > 0 ? `\u2191${g.ahead}` : "", g.behind > 0 ? `\u2193${g.behind}` : ""].filter(Boolean).join(" ");
-    const full = [`${names.repo(g.name)} \u00b7 ${names.branch(raw)}`, counts].filter(Boolean).join(" ");
+    const changed = g.changes ? `${g.changes} changed file${g.changes === 1 ? "" : "s"}` : "";
+    const full = [`${names.repo(g.name)} \u00b7 ${names.branch(raw)}`, counts, changed].filter(Boolean).join(" ");
     return h_flex()
       .flex_auto()
       .min_w(where && !compact ? SIDE_MIN : 0)
@@ -1111,15 +1165,16 @@ export default class Spaces extends View {
       .justify_end()
       .items_center()
       .text_size(11.5)
-      .text_color(t.dim)
+      .text_color(t.muted)
       // Only what is drawn carries the tooltip, not the empty room before it.
-      .when(Boolean(where || counts), (el) => el.child(h_flex()
+      .when(Boolean(where || counts || changed), (el) => el.child(h_flex()
         .id(`git-${id}`)
         .min_w(0)
         .gap(5)
         .items_center()
         .tooltip(full)
         .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+        .when(Boolean(changed), el => el.child(div().flex_none().text_color(t.ansi3).child(`±${g.changes}`)))
         .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
         .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)))));
   }
@@ -1195,8 +1250,8 @@ export default class Spaces extends View {
     const d = this.drag, o = this.over;
     const aimed = o?.on === "folder" && o.id === f.id;
     const into = aimed && o.pos === "into";
-    const urgent = f.folded ? ["blocked", "done"].find((s) => inside.some((w) => this.statusOf(w) === s)) : null;
-    const warning = this.showAgents && urgent === "blocked" ? "!" : glyph(urgent);
+    const urgent = f.folded ? ["error", "blocked", "done"].find((s) => inside.some((w) => this.statusOf(w) === s)) : null;
+    const warning = this.showAgents && (urgent === "error" || urgent === "blocked") ? "!" : glyph(urgent);
     const active = f.folded && inside.some((w) => w.active);
     const toggle = () => this.change((m) => model.setFolded(m, f.id, !f.folded));
     const open = () => this.menu("folder", { id: f.id });
@@ -1429,6 +1484,7 @@ export default class Spaces extends View {
   // The badge, folded folders and rail all include blocked helpers and unread marks.
   statusOf(w) {
     const own = this.activity.get(w.id)?.status;
+    if (own === "error") return own;
     return (RANK[own] ?? 0) > (RANK[w.status] ?? 0) ? own : w.status;
   }
 
@@ -1468,7 +1524,7 @@ export default class Spaces extends View {
   // urgent agent's; idle is quiet. Top right, where a count goes. Its ring is cut out of the row's
   // own color, so where it overlaps the mark it reads as set on it.
   sessionBadge(n, status, selected, t, at) {
-    const loud = status === "blocked" || status === "done" || status === "working";
+    const loud = status === "error" || status === "blocked" || status === "done" || status === "working";
     // On the avatar's corner only, clear of its letter and of the name 9 px to the right.
     const badge = h_flex().h(11).min_w(11).px(n > 9 ? 2 : 0).rounded(6)
       .when(loud, (el) => el.bg(tone(t, status)))
@@ -1666,6 +1722,23 @@ export default class Spaces extends View {
       }
     }
     const list = this.grouped(t, collapsed);
+    // Only manage our split until the user drags it. Keep the agents list flexible.
+    if (!checking() && !collapsed && !this.showAgents && shared("layout") === "herdr-powertools") {
+      const current = find(layout(), "spaces")?.size;
+      const auto = localStorage.getItem("spaces.autoHeight");
+      const px = Math.max(106, Math.min(464, 48 + list.length * 30));
+      if (current && (current.weight === 1 || String(current.px) === auto) && current.px !== px && this.sizing !== px) {
+        this.sizing = px;
+        cx.spawn(async cx => {
+          await cx.sleep(0);
+          if (this.sizing !== px) return;
+          this.sizing = null;
+          if (shared("layout") !== "herdr-powertools" || under()) return;
+          run("layout.resize", { id: "spaces", px });
+          localStorage.setItem("spaces.autoHeight", String(px));
+        });
+      }
+    }
     if (this.showAgents) setAgentOrder(agentOrder(this.agentsUnder.groups, this.drawnOrder ?? sp.map((s) => s.id)));
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
@@ -1674,14 +1747,13 @@ export default class Spaces extends View {
       this.revealedAt = this.activeAt;
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
-    // Sheet-side's heading: "Spaces", then this mod's New folder, then New space.
+    // Keep folder creation in the context menu and the palette.
     return v_flex().size_full().min_h(0).text_size(13)
       .child(h_flex().id("spaces-head").h(30).flex_none().mt(1).mx(collapsed ? 0 : 8).px(collapsed ? 0 : 8).items_center().justify_between()
         .text_size(11.5).font_medium().text_color(t.dim)
         .on_mouse_down("right", () => this.menu("root"))
         .when(collapsed, el => el.justify_center())
-        .when(!collapsed, el => el.child(div().flex_1().child("Spaces"))
-          .child(this.button(t, "folder-new", "folder-plus", "New folder", () => naming({ title: "New folder", on: here() }))))
+        .when(!collapsed, el => el.child(div().flex_1().child("Spaces")))
         .child(this.button(t, "space-new", "plus", "New space", () => run("space.new"))))
       .child(v_flex().id("spaces-list").flex_1().min_h(0).px(collapsed ? 0 : 8).pb(4).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.

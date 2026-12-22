@@ -4,29 +4,28 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 // names: appHome, readTextFile, focused, nextCommand and notify serve the Editor button and the key commands.
-import { appHome, readTextFile, focused, nextCommand, notify, spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
+import { terminals, home, appHome, readTextFile, focused, nextCommand, notify, spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
-// names: made-up tab names while shared `names.hidden` is on.
-import * as alias from "./alias.js";
+import { tabInfo } from "./tab-info.js";
 // names: panel buttons in toolbar order.
 import { panelTools } from "./panels.js";
+import WorkspaceMenu, { newTerminal } from "./workspace-menu.js";
 
 
-// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
-const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 const TAB_HEIGHT = 35;
 
-// A tab Herdr named (unnamed, or after its program) follows its agent's live
-// title, as the agents list does; a name the person gave stays.
-function label(tab, lead) {
-  const prog = lead?.program?.name;
-  const base = tab.named ? tab.name : prog ?? "Terminal";
-  if (!lead?.program?.agent) return base;
-  const live = clean(lead.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
-  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
-  return (tab.name === prog || !tab.named) && telling ? live : base;
+function tabIcon(info, ink, active) {
+  const { role, program } = info;
+  if (role) return svg(role.icon).size(15).flex_none().text_color(role.color);
+  if (!program?.icon) return null;
+  return div().flex_none().opacity(active ? 1 : 0.65).child(program.tint
+    ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14));
+}
+
+function badge(state) {
+  if (state.mark === "spin") return svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(state.color).spin(900);
+  if (state.mark === "!") return div().flex_none().text_size(14).font_semibold().text_color(state.color).child("!");
+  return div().size(7).rounded(4).flex_none().bg(state.color);
 }
 
 // Black or white text, whichever reads better on a program's background.
@@ -69,6 +68,11 @@ const DRAG_DIM = 0.4;
 
 export default class Tabs extends View {
   init(_props, cx) {
+    if (props()?.workspaceMenu) {
+      this.launch = new WorkspaceMenu();
+      this.launch.init(_props, cx);
+      return;
+    }
     // Opened as the popup listing tabs scrolled out of view.
     if (props()?.hidden) {
       this.menu = { ids: props().hidden, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new() };
@@ -94,7 +98,8 @@ export default class Tabs extends View {
       if (this.hasEditor) cx.notify();
       for (;;) {
         const command = await nextCommand();
-        if (command === "toggle-git") this.togglePanel("changes", cx, "git-panel");
+        if (command === "new-terminal") newTerminal(spaces().find(s => s.active));
+        else if (command === "toggle-git") this.togglePanel("changes", cx, "git-panel");
         // names: Databases, as Git: nothing while Database Explorer is switched off or not installed (its block is hidden then).
         else if (command === "toggle-database") { if (shared("powertools.features")?.database_explorer !== false) this.togglePanel("database", cx, "database-explorer"); }
         else if (this.hasEditor && (command === "toggle-editor" || command === "open-editor")) this.editorAction(focused()?.tab, command);
@@ -326,7 +331,9 @@ export default class Tabs extends View {
     const close = () => closeOverlay(props().overlay);
     const allPanes = panes();
     const hidden = shared("names.hidden") === true; // names:
-    const tabs = (spaces().find(s => s.active)?.tabs ?? []).filter(tab => this.menu.ids.includes(tab.id));
+    const space = spaces().find(s => s.active);
+    const describe = tabInfo(allPanes, terminals(), space, hidden, home(), t);
+    const tabs = (space?.tabs ?? []).filter(tab => this.menu.ids.includes(tab.id));
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
     return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .when(tabs.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))
@@ -342,22 +349,21 @@ export default class Tabs extends View {
         cx.notify();
       })
       .children(tabs.map((tab, i) => {
-        const lead = allPanes.find(p => p.tab === tab.id && p.program?.agent) ?? allPanes.find(p => p.tab === tab.id);
-        const program = lead?.program;
-        // names: the same made-up name as the tab in the row.
-        const name = hidden ? alias.label(label(tab, lead), program?.name) : label(tab, lead);
+        const info = describe(tab);
+        const pic = tabIcon(info, t.muted, tab.active);
         return h_flex().id(`hidden-tab-${tab.id}`).h(31).px(8).gap(9).rounded(7).items_center().flex_none()
           .text_color(t.foreground).when(i === this.menu.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
           .on_click(() => pick(tab))
-          .child(div().size(14).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
-          .child(div().flex_1().min_w(0).truncate().child(name))
-          .when(tab.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-          .when(tab.status === "blocked" || tab.status === "done", el => el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status])));
+          .tooltip(info.tip)
+          .child(div().size(15).flex_none().when(Boolean(pic), el => el.child(pic)))
+          .child(div().flex_1().min_w(0).truncate().child(info.name))
+          .when(Boolean(info.state.mark), el => el.child(badge(info.state)));
       }));
   }
 
   render(cx) {
     const t = theme();
+    if (this.launch) return this.launch.render();
     if (this.menu) return this.renderMenu(t);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -419,17 +425,20 @@ export default class Tabs extends View {
     const dragged = moving ? this.drag.id : null;
     const landing = moving ? this.drag.gap : null;
     const marker = () => div().absolute().top(6).w(2).h(TAB_HEIGHT - 12).rounded(1).bg(t.accent);
+    const describe = tabInfo(allPanes, terminals(), space, hidden, home(), t);
+    // Compress text before pushing tabs into overflow. Keep the glyph and alert visible.
+    const titleWidth = Math.min(170, Math.max(42, Math.floor(tabWidth / Math.max(1, shown.length)) - 72));
     const item = (c, i) => {
-      const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
-      const program = lead?.program;
-      // names: a tab's number and a bare program's name stay; the rest is made up.
-      const name = hidden ? alias.label(label(c, lead), program?.name) : label(c, lead);
+      const info = describe(c);
+      const { name, role, state } = info;
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
+      const pic = tabIcon(info, ink, c.active);
       const squeeze = c.active && narrowTab;
       const tab = h_flex().id(`tab-${c.id}`).h(TAB_HEIGHT).px(squeeze ? 4 : 13).gap(squeeze ? 4 : 7).rounded_t(9).items_center().flex_none().text_size(12.5)
+        .relative().tooltip(info.tip).accessibility_label(info.tip)
         .when(c.active, el => el.bg(sheetColor ?? t.background).font_medium()
-          .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
+          .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18)))))
         .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
         // names: a dragged tab that isn't the sheet's keeps a slab under it, so it reads as held.
         .when(!c.active && dragged === c.id, el => el.bg(t.selected))
@@ -444,12 +453,12 @@ export default class Tabs extends View {
         // names: the drop lands at the gap drawn (release()), not on the tab released over.
         .on_mouse_up("left", (_e, cx) => this.release(c, shown, cx))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
-          .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
-        .child(div().min_w(0).max_w(170).truncate().child(name))
+        .when(c.active, el => el.child(div().absolute().bottom(0).left(6).right(6).h(2).rounded(1)
+          .bg(role?.color ?? (info.program?.shell ? t.muted : t.accent))))
+        .when(Boolean(pic), el => el.child(pic))
+        .child(div().min_w(0).max_w(titleWidth).truncate().child(name))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
-        .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-        .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
+        .when(Boolean(state.mark), el => el.child(badge(state)))
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
           .accessibility_label("Close tab").tooltip("Close tab")
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
@@ -553,7 +562,7 @@ export default class Tabs extends View {
         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
+        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "tabs-names", kind: "popup", width: 250, height: 512, props: { workspaceMenu: true } }))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         // names: Editor, then the panels of panels.js.
