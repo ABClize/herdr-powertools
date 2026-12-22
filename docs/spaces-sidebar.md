@@ -6,9 +6,11 @@ See each space’s branch, agents and containers, open local project tools, and 
 
 *The sidebar: folders of spaces, with each space's branch, containers and agents, and the same folders folded to their counts. The names in the pictures are made up.*
 
-Each machine has folders of its own, drawn under its header, and a folder holds only that machine's spaces.
+The accent-colored device icon marks the machine running the current space, even when its section is folded. The green dot shows which machines are connected. Hover over a shortened machine name to see the full label.
 
-- **Add a folder:** Right-click the Spaces header or the empty area under the list and choose **New folder**. The folder goes on the machine of the space shown. Right-click a machine's header for a folder on that machine. For a folder inside another, right-click that folder: **New subfolder…**.
+With multiple machines, click a machine header to show or hide its folders and spaces. A folder holds only spaces on that machine. Click its name or arrow to expand or collapse the group.
+
+- **Add a folder:** Click the folder with a plus beside **Spaces**, or right-click the header and choose **New folder**. The folder goes on the machine of the space shown. Right-click a machine's header for a folder on that machine. For a folder inside another, right-click that folder: **New subfolder…**.
 - **Move a space:** drag it onto a folder to put it in, onto a row to place it before or after that row, or under the list to take it out of every folder. Or right-click it: Move to, Out of folder, New folder.
 - **Move a folder:** drag its header. Drop it on another folder's header to put it inside, or on that header's top edge to place it before. Or right-click it: **Move to** lists the folders it can go into, and **Top level** takes it out of every folder. A folder never goes into itself or a folder inside it.
 - **New space in a folder:** the `+` on a folder's header, shown while the pointer is on it, makes a space in that machine's home folder and files it there. The folder menu’s **New space here** uses the same action. Both file the specific space they create.

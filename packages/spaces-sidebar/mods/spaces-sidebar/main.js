@@ -98,7 +98,10 @@ function spaceLocations(sp, ps) {
   }
   return { spaceByTab, locations };
 }
-const rowHeight = ({ tree }) => (tree ? 28 : 30);
+const SPACE_HEIGHT = 30, MACHINE_HEIGHT = 34, MACHINE_GAP = 4;
+const rowHeight = ({ tree }) => (tree ? 28 : SPACE_HEIGHT);
+// A block can close several folders, innermost first. Align the drop line with the target.
+const folderInset = (at, id) => INDENT * (at.depth - at.closes.indexOf(id) - 1);
 const RAIL_CELL = 32;
 // A space's name and its git tail never shrink below this, so a short one ("api")
 // stays readable instead of turning into an ellipsis next to a long branch.
@@ -969,6 +972,8 @@ export default class Spaces extends View {
   // With one machine, that is this computer's folders.
   // Returns [{ el, reveal }]: `reveal` marks what to bring into view for the active space.
   section(top, t, collapsed, only) {
+    // Only the multi-machine list has foldable machine parents. The rail stays centered.
+    const rootDepth = only !== undefined && !collapsed ? 1 : 0;
     const mine = (n) => this.shown.has(n.r.w.id) && (only === undefined || (n.r.w.machine ?? null) === only);
     const out = [];
     // `closes`: the folders whose last row this block's last row is.
@@ -1005,16 +1010,16 @@ export default class Spaces extends View {
     };
     for (const e of top) {
       if (!e.f) {
-        if (mine(e)) block(e, null, 0, []);
+        if (mine(e)) block(e, null, rootDepth, []);
         continue;
       }
-      if (e.f.on === (only ?? null)) folder(e, 0, []);
+      if (e.f.on === (only ?? null)) folder(e, rootDepth, []);
     }
     return out;
   }
 
   // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed) {
+  grouped(t, collapsed, sp) {
     const top = this.arrange();
     // A cd invalidates the old root until the sidebar identifies the new project.
     // Only publish changes: setShared redraws every mod.
@@ -1030,13 +1035,15 @@ export default class Spaces extends View {
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
-    const remote = [...new Set([...spaces().filter(s => this.shown.has(s.id)).map(s => s.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = [...new Set([...sp.filter(s => this.shown.has(s.id)).map(s => s.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || sp.some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
-    const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
+    const childPadding = collapsed ? 0 : 8 + (remote.length ? INDENT : 0);
+    const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none()
+      .pl(childPadding).pr(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     // Machine stats: a row under each machine header, from what the machine-stats package publishes.
     // None in the rail, with the Machine stats switch off, or before a machine's first read
     // (so without the package, nothing shows).
@@ -1060,28 +1067,36 @@ export default class Spaces extends View {
       if (/^Mac mini/.test(type)) return "mods/spaces-sidebar/desktop.svg";
       return "mods/workspace-chrome/" + (m ? "server" : "monitor") + ".svg";
     };
+    const activeMachine = sp.find(s => s.active)?.machine;
+    const header = () => h_flex().h(collapsed ? 26 : MACHINE_HEIGHT).flex_none().px(collapsed ? 0 : 8)
+      .gap(7).items_center().text_size(11).text_color(t.dim);
+    const machineIcon = (m, connected) => svg(deviceIcon(m)).size(collapsed ? 14 : 18).flex_none()
+      .text_color(!connected ? t.dim : m === activeMachine ? t.accent : t.muted);
+    const machineTitle = label => div().flex_1().min_w(0).truncate().tooltip(label)
+      .text_size(14).font_semibold().text_color(t.foreground).child(label);
     if (!remote.length) {
       const all = this.section(top, t, collapsed);
       // With only this computer there is no machine header: the row brings a label of its own, drawn as one.
       const row = statsFor(null);
-      const stats = row.length ? [h_flex().id("machine-local-stats-label").h(26).flex_none().px(8).gap(7).items_center().text_size(11).text_color(t.dim)
-        .child(svg(deviceIcon(null)).size(14).flex_none())
-        .child(div().flex_1().truncate().child(localName))
-        .children([sideFor(null)].filter(Boolean)), ...row] : [];
-      if (loading(null) && !all.length) return [...stats, loadingRow(null)];
+      const side = sideFor(null);
+      const stats = row.length ? [header().id("machine-local-stats-label")
+        .child(machineIcon(null, true)).child(machineTitle(localName))
+        .when(Boolean(side), el => el.child(side)), ...row] : [];
+      const headers = row.length ? 1 : 0;
+      if (loading(null) && !all.length) return { list: [...stats, loadingRow(null)], headers };
       const at = all.findIndex(p => p.reveal);
       this.activeAt = at >= 0 ? at + stats.length : -1;
-      return [...stats, ...all.map(p => p.el)];
+      return { list: [...stats, ...all.map(p => p.el)], headers };
     }
     const machineNames = [null, ...remote];
     const statuses = new Map();
-    for (const space of spaces()) {
+    for (const space of sp) {
       const id = space.machine ?? null;
       const status = this.activity.get(space.id)?.status;
       if (status === "error" || (status === "blocked" && statuses.get(id) !== "error") ||
           (status === "done" && !statuses.has(id))) statuses.set(id, status);
     }
-    return machineNames.flatMap((m) => {
+    const list = machineNames.flatMap((m) => {
       const mine = this.section(top, t, collapsed, m);
       const repair = this.reconnecting[m];
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
@@ -1092,14 +1107,15 @@ export default class Spaces extends View {
       const shownM = names.machine(m);
       const shownLogin = login && `hc machine login ${shownM}`;
       const folded = this.folded.has(m);
-      const icon = svg(deviceIcon(m)).size(14).flex_none().text_color(connected ? t.muted : t.dim);
+      const icon = machineIcon(m, connected);
       const alert = (folded || collapsed) && statuses.get(m);
       const sampleNow = sample(m);
       const hot = sampleNow && (sampleNow.error || sampleNow.disk >= 95 || sampleNow.ram >= 90 || sampleNow.cpu >= 90);
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(alert ? tone(t, alert) : connected ? t.ansi2 : t.dim);
       // The same test as the stats row's, below: no figures beside a login note or a rebuilt machine.
       const side = !collapsed && !folded && connected && !rebuilt && !login ? sideFor(m) : null;
-      const head = h_flex().id(`machine-${m ?? "local"}`).on_mouse_down("right", () => this.menu("root", { machine: m })).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
+      const head = header().id(`machine-${m ?? "local"}`).on_mouse_down("right", () => this.menu("root", { machine: m }))
+        .when(!collapsed && m !== null, el => el.mt(MACHINE_GAP))
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${shownM} needs a login: run ${shownLogin}. Click for Copy.` : m ? `${shownM} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
@@ -1113,7 +1129,7 @@ export default class Spaces extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
         .when(!collapsed, el => el.child(icon))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m || alert), el => el.child(badge))))
-        .when(!collapsed, el => el.child(div().flex_1().truncate().font_medium().text_color(t.foreground).child(shownM ?? localName))
+        .when(!collapsed, el => el.child(machineTitle(shownM ?? localName))
           .when(Boolean(alert), el => el.child(div().text_color(tone(t, alert)).child(alert === "error" ? "Error" : alert === "blocked" ? "Waiting" : "Unread")))
           .when(Boolean(folded && hot && connected), el => el.child(div().text_color(t.blocked).child("⚠")))
           .when(connected && !folded && this.width >= 246, el => el.child(div().text_color(t.dim).text_size(10).child(m ? "Remote" : "Local")))
@@ -1130,7 +1146,7 @@ export default class Spaces extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); this.createMenu(m); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
-      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
+      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().pl(childPadding).pr(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => this.createMenu(m))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${shownM ?? "this computer"}`)
@@ -1154,6 +1170,7 @@ export default class Spaces extends View {
       before += items.length;
       return items;
     });
+    return { list, headers: machineNames.length };
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
@@ -1262,7 +1279,7 @@ export default class Spaces extends View {
   // A folder's header: click folds, drag reorders it, a space dropped on it goes in (on a top-level
   // folder's top edge: before it), and so does a folder dropped on its lower part. Folded, it speaks
   // for its spaces and its subfolders': how many, and a warning when one needs you.
-  // Hovered (and nothing dragged), a + makes a new space in it. `depth`: 0 at the top.
+  // Hovered (and nothing dragged), a + makes a new space in it. Depth includes the machine group.
   folderRow(f, inside, t, collapsed, depth = 0) {
     const style = this.folderStyles?.[f.id];
     const indent = INDENT * depth;
@@ -1294,6 +1311,7 @@ export default class Spaces extends View {
     return h_flex()
       .relative()
       .id(`folder-${f.id}`)
+      .cursor_pointer()
       .h(28)
       .flex_none()
       .pl(8 + indent)
@@ -1369,7 +1387,7 @@ export default class Spaces extends View {
       .text_size(11.5)
       .text_color(t.dim)
       .when(aimed && o.pos === "into", (el) => el.bg(t.selected))
-      .when(aimed && o.pos === "after", (el) => el.child(this.line(t, "bottom", 0)))
+      .when(aimed && o.pos === "after", (el) => el.child(this.line(t, "bottom", INDENT * depth)))
       .on_mouse_move((_e, cx) => {
         const d = this.drag;
         if (!d) return;
@@ -1434,7 +1452,7 @@ export default class Spaces extends View {
       .when(Boolean(o) && d?.kind === "space" && d.id === at.node, (el) => el.opacity(0.5))
       .when(aimed && o.pos === "before" && at.first, (el) => el.child(this.line(t, "top", inset)))
       .when(aimed && o.pos === "after" && at.last, (el) => el.child(this.line(t, "bottom", inset)))
-      .when(o?.on === "folder" && o.pos === "after" && at.closes.includes(o.id), (el) => el.child(this.line(t, "bottom", 0)))
+      .when(o?.on === "folder" && o.pos === "after" && at.closes.includes(o.id), (el) => el.child(this.line(t, "bottom", folderInset(at, o.id))))
       .on_mouse_down("left", () => {
         // A worktree row stays under its repo's space: it's clicked, never dragged.
         this.drag = { kind: "space", id: at.node, kids: at.kids, fixed: Boolean(tree), row: w.id, on: w.machine ?? null };
@@ -1494,7 +1512,7 @@ export default class Spaces extends View {
       .id(`under-${key}`)
       .flex_none()
       .when(aimed && o.pos === "after" && at.last, (el) => el.child(this.line(t, "bottom", inset)))
-      .when(o?.on === "folder" && o.pos === "after" && at.closes.includes(o.id), (el) => el.child(this.line(t, "bottom", 0)))
+      .when(o?.on === "folder" && o.pos === "after" && at.closes.includes(o.id), (el) => el.child(this.line(t, "bottom", folderInset(at, o.id))))
       .on_mouse_move((_e, cx) => { if (this.drag) this.aimAt(w, at, "after", cx); })
       .on_mouse_up("left", (_e, cx) => this.release(cx))
       .child(el);
@@ -1740,12 +1758,13 @@ export default class Spaces extends View {
         this.agentsUnder.wake(cx);
       }
     }
-    const list = this.grouped(t, collapsed);
+    const { list, headers } = this.grouped(t, collapsed, sp);
     // Only manage our split until the user drags it. Keep the agents list flexible.
     if (!checking() && !collapsed && !this.showAgents && shared("layout") === "herdr-powertools") {
       const current = find(layout(), "spaces")?.size;
       const auto = localStorage.getItem("spaces.autoHeight");
-      const px = Math.max(106, Math.min(464, 48 + list.length * 30));
+      const headerHeight = headers * MACHINE_HEIGHT + Math.max(0, headers - 1) * MACHINE_GAP;
+      const px = Math.max(106, Math.min(464, 48 + (list.length - headers) * SPACE_HEIGHT + headerHeight));
       if (current && (current.weight === 1 || String(current.px) === auto) && current.px !== px && this.sizing !== px) {
         this.sizing = px;
         cx.spawn(async cx => {
@@ -1766,13 +1785,14 @@ export default class Spaces extends View {
       this.revealedAt = this.activeAt;
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
-    // Keep folder creation in the context menu and the palette.
+    // Folder groups and opening a project directory are separate actions.
     return v_flex().size_full().min_h(0).text_size(13)
       .child(h_flex().id("spaces-head").h(30).flex_none().mt(1).mx(collapsed ? 0 : 8).px(collapsed ? 0 : 8).items_center().justify_between()
         .text_size(11.5).font_medium().text_color(t.dim)
         .on_mouse_down("right", () => this.menu("root"))
         .when(collapsed, el => el.justify_center())
-        .when(!collapsed, el => el.child(div().flex_1().child("Spaces")))
+        .when(!collapsed, el => el.child(div().flex_1().child("Spaces"))
+          .child(this.button(t, "folder-new", "folder-plus", "New folder", () => this.command("new-folder"))))
         .child(this.button(t, "space-new", "plus", "New space", () => this.createMenu(here()))))
       .child(v_flex().id("spaces-list").flex_1().min_h(0).px(collapsed ? 0 : 8).pb(4).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.

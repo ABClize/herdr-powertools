@@ -125,13 +125,14 @@ test("a helper must still be live and reachable to warn its parent's space", () 
   assert.deepEqual({ ...agentSnapshot(agents, all, {}).activity.get("a") }, { count: 2, status: "idle" });
 });
 
-function sidebarForRows(letters = false) {
+function sidebarForRows(letters = false, host = {}) {
   function element() {
     const el = new Proxy({ children: [], props: {} }, { get: (target, key) => {
       if (key in target) return target[key];
       return (a, b) => {
         if (key === "when" && a) b(el);
         else if (key === "child") target.children.push(a);
+        else if (key === "on_mouse_down" || key === "on_mouse_up") target.props[key + "_" + a] = b;
         else target.props[key] = a;
         return el;
       };
@@ -142,9 +143,104 @@ function sidebarForRows(letters = false) {
   return view(source("./main.js"), {
     ...elements, ...functionsFrom(source("./marks.js"), elements, ["EMOJI", "folderMark", "spaceTile", "letterMark"]),
     model: {}, statusColor, RANK: rows.RANK, names: { space: s => s }, shared: () => ({}),
-    lettersOn: () => letters, markFill: () => "#336699",
+    lettersOn: () => letters, markFill: () => "#336699", ...host,
   });
 }
+
+test("the accent follows the active space through folded machine groups and the rail", () => {
+  const theme = { accent: "blue", muted: "grey", dim: "dim" };
+  const panel = sidebarForRows(false, {
+    names: { hidden: () => false, machine: m => m && "Alias" },
+    window: () => null, STATS_KEY: "stats", currentStats: () => null, statsSide: () => null,
+  });
+  Object.assign(panel, {
+    arrange: () => [], section: () => [], shown: new Set(), activity: new Map(),
+    machines: [{ name: "remote", state: "connected" }], reconnecting: {}, folded: new Set([null, "remote"]),
+  });
+  const spaces = [{ machine: null, active: true }, { machine: "remote", active: false }];
+  const draw = (rail = false) => panel.grouped(theme, rail, spaces);
+  const { list: [local, remote], headers } = draw();
+  assert.equal(headers, 2);
+  assert.equal(local.children[0].props.text_color, theme.accent);
+  assert.equal(remote.children[0].props.text_color, theme.muted);
+  assert.equal(remote.children[1].children[0], "Alias");
+  assert.equal(remote.children[1].props.tooltip, "Alias");
+  assert.equal(remote.props.h, 34);
+  assert.equal(remote.props.mt, 4);
+  spaces[0].active = false;
+  spaces[1].active = true;
+  const { list } = draw();
+  assert.equal(list[0].children[0].props.text_color, theme.muted);
+  assert.equal(list[1].children[0].props.text_color, theme.accent);
+  const rail = draw(true).list[1].children[0];
+  assert.equal(rail.props.h, 26);
+  assert.equal(rail.children[0].children[0].props.text_color, theme.accent);
+});
+
+test("the local-only title uses the same style and only counts when stats are visible", () => {
+  let reading = { device: "Laptop" };
+  const panel = sidebarForRows(false, {
+    names: { hidden: () => false }, machines: () => [], window: () => null,
+    STATS_KEY: "stats", currentStats: () => reading, statsRow: () => "stats", statsSide: () => null,
+  });
+  Object.assign(panel, {
+    arrange: () => [], section: () => [{ el: "project", reveal: true }],
+    shown: new Set(["a"]), machines: [], reconnecting: {},
+  });
+  const draw = () => panel.grouped({ accent: "blue" }, false, [{ id: "a", active: true, machine: null }]);
+  const { list, headers } = draw();
+  assert.equal(headers, 1);
+  const [icon, title] = list[0].children;
+  assert.equal(icon.props.size, 18);
+  assert.equal(icon.props.text_color, "blue");
+  assert.equal(title.props.text_size, 14);
+  assert.ok("font_semibold" in title.props);
+  assert.equal(panel.activeAt, 2);
+  reading = null;
+  assert.equal(draw().headers, 0);
+  assert.equal(panel.activeAt, 0);
+});
+
+test("machine and folder clicks reveal the right depth and keep each fold independent", () => {
+  const state = { "space.folders": { root: [{ id: "f", name: "Group", on: null, folded: true, spaces: ["s"] }] } };
+  const store = { shared: key => state[key], setShared: (key, value) => { state[key] = value; } };
+  const model = functionsFrom(source("./model.js"), store, ["load", "save", "setFolded", "machineOf"]);
+  const panel = sidebarForRows(false, {
+    model, names: { hidden: () => false, machine: m => m, space: name => name },
+    localStorage: { setItem: store.setShared }, window: () => null, STATS_KEY: "stats",
+    currentStats: () => null, statsSide: () => null,
+  });
+  const space = { id: "s", name: "App", machine: null, active: true };
+  const loose = { id: "a", name: "Other", machine: null };
+  const node = w => ({ r: { w }, kids: [] });
+  Object.assign(panel, {
+    arrange: () => [{ f: model.load().root[0], members: [node(space)], subs: [] }, node(loose)],
+    shown: new Set(["s", "a"]), activity: new Map(), stackMap: {},
+    machines: [{ name: "remote", state: "connected" }], reconnecting: {}, folded: new Set(["remote"]),
+  });
+  const draw = () => panel.grouped({}, false, [space, loose]).list;
+  const cx = { notify() {} };
+  const toggleFolder = () => {
+    const row = draw()[1];
+    row.props.on_mouse_down_left({}, cx);
+    row.props.on_mouse_up_left({}, cx);
+  };
+  assert.equal(draw()[2].props.id, "space-a");
+  toggleFolder();
+  const [machine, folder, child, sibling] = draw();
+  assert.equal(child.props.id, "space-s");
+  assert.equal(folder.props.pl, machine.props.px + 14);
+  assert.equal(sibling.props.pl, folder.props.pl);
+  assert.equal(child.props.pl, folder.props.pl + 14);
+  assert.equal(panel.activeAt, 2);
+  machine.props.on_click({}, cx);
+  assert.equal(draw().length, 2);
+  draw()[0].props.on_click({}, cx);
+  assert.equal(draw()[2].props.id, "space-s");
+  toggleFolder();
+  assert.equal(draw()[2].props.id, "space-a");
+  assert.equal(panel.activeAt, 1);
+});
 
 test("folders, dots, letters and custom icons share a center and label column at each depth", () => {
   for (const letters of [false, true]) {
