@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { events } from "../../../../docs/tests/mod-view.mjs";
 import { AGENTS, CODEX_QUOTA_NETWORK, AGY_QUOTA_NETWORK, COPILOT_QUOTA_NETWORK, quotaAgentsOn } from "./usage-agents.js";
 import { mergeAgy, codexFiveHour, beginCheck, beginCodexCheck, POLL_SOURCES, settingsSources, ONLINE_CHECKS, HIDDEN_QUOTAS, QUOTA_LINKS, quotaPrefs, quotaId } from "./subscriptions.js";
-import { widgetRows, dur } from "./limits.js";
+import { widgetRows, dur, limitRows, clock, levelColor } from "./limits.js";
+import { MONTHS } from "./reduce.js";
 import { WEEK_MS, HOUR_MS } from "./pace.js";
 
 const source = new URL("glance.js", import.meta.url);
@@ -15,9 +16,29 @@ function widget(state, host = {}) {
   const mod = view(source, { layoutOptions: () => ({}), mergeAgy, codexFiveHour, settingsSources, beginCheck, beginCodexCheck, POLL_SOURCES, setShared: (key, value) => { state[key] = value; }, AGENTS, quotaAgentsOn, quotaPrefs, widgetRows, dur, shared: key => state[key],
     appHome: () => "/fixture", checking: () => true, app: () => ({ active: true }), theme: () => ({}), layout: () => null, ...host });
   mod.init(cx, "side");
-  mod.side = (_t, rows) => rows;
+  if (!host.v_flex) mod.side = (_t, rows) => rows;
   return { mod, cx, settle };
 }
+
+test("a Codex week shows the local reset date and time across midnight, alongside the countdown", () => {
+  const now = new Date(2027, 11, 31, 23, 40).getTime();
+  const resets = new Date(2028, 0, 1, 0, 5).getTime();
+  const state = { [dashboard]: { at: now, codex: { at: now, week: { pct: 32, resets, windowMs: WEEK_MS } } } };
+  const labels = [];
+  const node = new Proxy({}, { get: (_, method) => (arg, fn) => {
+    if (method === "when" && arg) fn(node);
+    if (method === "child" && typeof arg === "string") labels.push(arg);
+    return node;
+  } });
+  const { mod, cx } = widget(state, {
+    limitRows, clock, levelColor, MONTHS, Date: class extends Date { static now() { return now; } },
+    div: () => node, v_flex: () => node, h_flex: () => node, agentIcon: () => node,
+    settings: () => ({}), layout: () => ({ id: "sidebar", size: { px: 281 } }),
+  });
+  mod.render(cx);
+  assert.match(labels.join(" "), /Resets Jan 1 · 00:05/);
+  assert.match(labels.join(" "), /25m/);
+});
 
 test("Agy sidebar checks report the newest group observation, not the poll start", async () => {
   const state = { [AGY_QUOTA_NETWORK]: true };

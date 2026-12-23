@@ -6,7 +6,7 @@
     "caption": "Manage agents, edit files, and review Git changes in one workspace.",
     "shots": [
       {"picture": "usage", "crop": [73, 71, 1533, 706], "at": [588, 150], "width": 676},
-      {"picture": "spaces-sidebar", "crop": [81, 116, 722, 588], "at": [570, 414], "width": 356},
+      {"picture": "spaces-sidebar", "crop": [117, 69, 650, 556], "at": [570, 414], "width": 356},
       {"picture": "git-panel", "crop": [121, 71, 686, 615], "at": [920, 466], "width": 344}
     ]
   },
@@ -27,20 +27,20 @@
   "spaces-sidebar": {
     "caption": "Group spaces, see agent activity and open project services.",
     "shots": [
-      {"crop": [81, 116, 722, 677], "at": [600, 122], "width": 555},
-      {"crop": [876, 266, 722, 367], "at": [811, 478], "width": 449}
+      {"crop": [117, 69, 650, 622], "at": [600, 122], "width": 555},
+      {"crop": [913, 203, 650, 486], "at": [894, 478], "width": 352}
     ]
   },
   "machine-stats": {
     "caption": "See CPU, GPU, RAM, disk, power and temperature of every machine.",
     "shots": [
-      {"crop": [477, 338, 725, 373], "at": [600, 246], "width": 600}
+      {"crop": [477, 324, 725, 402], "at": [600, 233], "width": 600}
     ]
   },
   "mark-agents-unread": {
     "caption": "See who needs you, track tasks and pin agents.",
     "shots": [
-      {"crop": [876, 123, 722, 863], "at": [659, 81], "width": 537}
+      {"crop": [912, 101, 606, 884], "at": [700, 73], "width": 450}
     ]
   },
   "git-panel": {
@@ -132,8 +132,8 @@
   "hide-names": {
     "caption": "Disguise project names while you share your screen.",
     "shots": [
-      {"crop": [91, 71, 366, 536], "at": [599, 104], "width": 353},
-      {"crop": [576, 441, 366, 536], "at": [864, 226], "width": 364}
+      {"crop": [91, 71, 366, 508], "at": [599, 104], "width": 353},
+      {"crop": [576, 441, 366, 508], "at": [864, 226], "width": 364}
     ]
   }
 }

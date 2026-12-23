@@ -73,6 +73,8 @@ Settings → Look uses a vector mockup sized for its 108×62 layout card. Edit `
 4. **Place it** in `pictures.json`: a card's `at` is where its top left goes on the canvas, and a card may go past the bottom or the side. Then `./make.sh <name>`.
 5. **Show it** in the README's tour or on the feature's page.
 
+For a vertically centered dialog, set `reference_height` on its card to the window height used when measuring the crop. The crop then follows the dialog on shorter displays.
+
 A change to a zoom, to a panel's width or to how a pane is split moves the boxes of every shot it touches: measure them again.
 
 ## What trips the staging up

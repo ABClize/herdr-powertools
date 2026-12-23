@@ -17,9 +17,11 @@ How busy each machine is, right under its name in the Spaces sidebar: CPU, GPU, 
 
 CPU, GPU, RAM and the disk each have an icon, a figure and a thin load bar under it; rest the pointer on one for its name. Power and temperature are at the right of the machine's name, on the line above. On a very narrow sidebar the four columns become two lines, CPU and GPU over RAM and the disk. A figure is plain until it is high. A load's bar is blue, and figure and bar turn magenta from 70% and bright magenta from 85%; the disk's bar is grey, and turns with its figure from 85% and 95%. A CPU, RAM or disk figure a machine can't read shows as `–`, and its column stays. The GPU column is left out without an NVIDIA GPU on Linux or Windows, and power and temperature are left out when the machine can't tell them, as on a Mac without macmon. CPU+GPU power is not what the machine draws from the wall: the board, memory, drives, fans and the power supply's loss come on top.
 
-With only this computer there is no machine header in the sidebar, so the row comes under a "This computer" label of its own.
+Above the meters, the Spaces sidebar shows the system version and uptime on one line. A **RAM Warning** or **RAM Critical** message appears when macOS reports elevated memory pressure. Click the meters to check pressure at any time.
 
-On macOS and Linux, hover the network row for download and upload trends. Each line is scaled to its own peak over the last 18 valid samples. Remote **RTT** includes starting a process through Herdr. Hover CPU for the system version and uptime, RAM for usage and macOS memory pressure, or disk for free space when available.
+Below the meters, RAM usage and total capacity sit on the left and free space on the system disk sits on the right. A narrow sidebar stacks the capacity figures. Missing figures are omitted. A failed sample hides these extra lines until the next successful read.
+
+On macOS and Linux, download speed sits on the left and upload speed on the right. Hover over the speeds for trends and peaks from up to 18 samples. Each trend uses its own peak as the scale. A remote machine’s header shows its response time in milliseconds when space permits. This includes starting a process through Herdr. You can also find it by hovering over the speeds.
 
 ## The detail card
 
@@ -27,7 +29,7 @@ Click a row for the detail card, and click outside it or press Escape to close i
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| CPU | chip name; P and E cores' clock and each core's load (macmon) | model, average clock, each core's load | model, clock now, each core's load |
+| CPU | chip name, physical core count, clock per cluster and load per core (macmon) | model, logical CPU count, average clock and load per CPU | model, logical CPU count, current clock and load per CPU |
 | GPU | GPU clock and its share of unified memory (macmon) | NVIDIA name, clock, VRAM used / total | the same |
 | RAM | used / total, free, swap | the same | the same, swap from the page file |
 | Disks | every local volume: free, size, how full, SSD or HDD (`diskutil`) | every `/dev` disk but loops and `/boot`, SSD or HDD (`/sys/block/*/queue/rotational`) | every lettered drive, with its label, SSD or HDD (`Get-PhysicalDisk`) |

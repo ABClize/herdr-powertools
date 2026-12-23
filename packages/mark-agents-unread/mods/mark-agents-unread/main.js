@@ -16,10 +16,10 @@ import { agents, terminals, panes, focused, spaces, machines, run, notify, hc, t
 import AgentMenu, { openAgentMenu } from "./agent-menu.js";
 import { byAttention, nextAttention, agentAction } from "./attention.js";
 import { KEY as UNREAD, marks, toggle } from "./unread.js";
-import { RANK, kidStatus, tree, icon, status, labelsOf, nameUnder, helperChoices, saveHelperChoices, helpersOf, agentRow, subRow } from "./agent-row.js";
+import { RANK, machineColors, kidStatus, tree, icon, status, labelsOf, nameUnder, helperChoices, saveHelperChoices, helpersOf, agentRow, subRow } from "./agent-row.js";
 import * as pins from "./agent-pins.js";
 import * as alias from "./alias.js";
-import { roleFor, roleStyle, activity, statusColor, failures } from "./profile.js";
+import { roleFor, roleStyle, activity, statusColor, failures, rememberTasks } from "./profile.js";
 import { TaskReader, TaskView } from "./tasks.js";
 
 const MOD = "mark-agents-unread";
@@ -85,6 +85,7 @@ export default class Agents extends View {
     // The Idle section starts folded and remembers whether it is open (as sheet-side).
     this.idleOpen = localStorage.getItem("idle.open") === "true";
     this.attentionCycle = {};
+    this.groupCycle = {};
     this.missing = {}; // marked agent -> since when it hasn't been listed
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -214,10 +215,10 @@ export default class Agents extends View {
   }
 
   // Key commands: "toggle" marks the agent being looked at unread, or read again.
-  command(c) {
+  command(c, group) {
     if (c === "next-attention") {
       const list = byAttention(agents(), terminals(), marks());
-      const target = nextAttention(list, focused()?.terminal, this.attentionCycle);
+      const target = nextAttention(list, focused()?.terminal, group ? this.groupCycle : this.attentionCycle, group);
       if (target) run(...agentAction(target));
       else notify({ title: "No agents need your attention" });
       return;
@@ -317,6 +318,19 @@ export default class Agents extends View {
     this.byAddress = new Map(list.map((a) => [a.address, a]));
     const all = terminals();
     const errors = failures(list, all);
+    const ps = panes();
+    const saved = shared("agents.taskTitles") ?? {};
+    this.titles = rememberTasks(core, all, ps, this.titles ?? saved);
+    // Other mods only need a fallback when the program stops reporting its title.
+    const fallback = {};
+    for (const a of core) {
+      if (this.titles[a.address]?.retained) fallback[a.address] = this.titles[a.address];
+    }
+    const snapshot = JSON.stringify(fallback);
+    if (!checking() && this.publishedTitles !== snapshot) {
+      this.publishedTitles = snapshot;
+      if (Object.keys(saved).length || Object.keys(fallback).length) setShared("agents.taskTitles", fallback);
+    }
     this.migratePins(all);
     const shown = focused()?.agent;
     this.track(list, now);
@@ -328,11 +342,24 @@ export default class Agents extends View {
     const nested = new Set(collapsed ? [] : list.flatMap((a) => tree(all, a.address).map((s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const byPriority = sort.id === "priority";
+    const attention = byAttention(core, all, unread);
+    const position = new Map(attention.map((a, i) => [a.address, i]));
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
     const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...tree(all, a.address).map((s) => kidRank(s.t)))]));
-    const rankOf = (a) => urgency.get(a.address);
-    if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
+    const urgency = new Map();
+    for (const a of list) {
+      let rank = this.rank(a);
+      let order = position.get(a.address);
+      for (const { t } of tree(all, a.address)) {
+        const kid = kidRank(t);
+        if (kid > rank) rank = kid;
+        if (kid === RANK.blocked) order = Math.min(order, position.get(t.address) ?? Infinity);
+      }
+      urgency.set(a.address, { rank, order });
+    }
+    const rankOf = a => urgency.get(a.address).rank;
+    if (byPriority) list = [...list].sort((x, y) =>
+      rankOf(y) - rankOf(x) || urgency.get(x.address).order - urgency.get(y.address).order);
     // A blocked helper or agent takes precedence even over an idle pin.
     const failed = byPriority ? list.filter(a => errors.affected.has(a.address)) : [];
     const normal = failed.length ? list.filter(a => !errors.affected.has(a.address)) : list;
@@ -364,12 +391,13 @@ export default class Agents extends View {
     };
 
     // Read the pane snapshot once: every host read copies the whole list into JS.
-    const labelOf = labelsOf(list, panes(), spaces());
     const terms = new Map(all.map(term => [term.address, term]));
+    const labelOf = labelsOf(list, ps, spaces(), terms, this.titles);
+    const colorFor = machineColors(t, machines());
     const localDevice = hidden ? "Local" : shared("machine-stats")?.machines?.[""]?.device || "Local";
 
     const row = (a, i, subs = [], helpers = { folded: false, forced: false }) => {
-      const { label, more } = labelOf(a);
+      const { label, more, suffix } = labelOf(a);
       const term = terms.get(a.address);
       if (errors.failed.has(a.address)) a = { ...a, failed: true };
       const role = roleStyle(roleFor(a, term), t, MOD);
@@ -408,20 +436,23 @@ export default class Agents extends View {
       const shownMachine = hidden && machine ? alias.machine(machine) : machine;
       const roleTitle = role?.name;
       const project = hidden ? alias.project(a.space_name || "") : a.space_name;
-      const task = (!hidden && a.pane_name) || shownMore || shownName || project;
+      const task = shownMore || shownName || project;
       const prefix = roleTitle || (a.app === "codex" && task === project ? "Codex" : null);
-      const title = prefix && task !== prefix ? prefix + " · " + task : task;
+      const title = [prefix && task !== prefix && prefix, task, suffix].filter(Boolean).join(" · ");
       // Only show a specific action when the agent actually reported it.
       const state = activity(a.status, term, t);
       const reason = a.status === "blocked" || state.mark === "!" ? state.label :
         a.status === "done" ? (a.unread ? "Unread" : "Done") : "";
-      const subtitle = [reason, shownMachine || localDevice, project !== task && project].filter(Boolean).join(" · ");
+      const device = shownMachine || localDevice;
+      const subtitle = [reason, project !== task && project].filter(Boolean).join(" · ");
       return agentRow(t, a, {
         name: title,
         subtitle,
+        machine: device,
+        machineInk: colorFor(machine),
         accent,
         h: 44,
-        tip: [title, subtitle].filter(Boolean).join("\n"),
+        tip: [title, [device, subtitle].filter(Boolean).join(" · ")].filter(Boolean).join("\n"),
         when: this.since(a),
         now,
         hovered: this.hovered === a.address,
@@ -488,11 +519,11 @@ export default class Agents extends View {
 
     // Sheet-side's heading: "Agents 12", and grouped by space (no "Needs you" group then), how many need you.
     // Same targets as the keyboard action, including helpers without their own panes.
-    const attention = byAttention(core, all, unread);
-    const countErrors = attention.filter(a => errors.failed.has(a.address)).length;
-    const needs = attention.filter(a => a.status === "blocked" && !errors.failed.has(a.address)).length;
-    const done = attention.filter(a => a.status === "done" && !errors.failed.has(a.address)).length;
-    const compactCounts = countErrors > 0 && needs > 0 && done > 0;
+    // Separate hit targets. Re-read the list at click time, just like the status bar.
+    const badges = [["error", "error", "!"], ["blocked", "waiting", "W"], ["done", "done", "D"]]
+      .map(([group, label, short]) => ({ group, label, short, count: attention.filter(a => a.group === group).length }))
+      .filter(b => b.count);
+    const compactCounts = badges.length > 2 || (find(layout(), "sidebar")?.size?.px ?? 268) < 245;
     const heading = h_flex()
       .h(30)
       .flex_none()
@@ -501,18 +532,19 @@ export default class Agents extends View {
       .px(8)
       .items_center()
       .justify_between()
-      .text_size(11.5)
-      .font_medium()
+      .text_size(12)
+      .font_semibold()
       .text_color(t.muted)
       .child(h_flex().gap(6).items_center().child("Agents")
-        .when(raw.length > 0, (el) => el.child(div().text_color(t.dim).opacity(0.8).child(String(raw.length))))
-        .when(countErrors + needs + done > 0, el => el.child(div().id("ag-jump").rounded(5).px(4)
-          .gap(5).flex().text_size(10.5).hover(s => s.bg(t.hover)).cursor_pointer()
-          .tooltip("Go to the next error, request or unread reply")
-          .on_click(() => this.command("next-attention"))
-          .when(countErrors > 0, d => d.child(div().text_color(statusColor(t, "error")).child(compactCounts ? `! ${countErrors}` : `${countErrors} ${countErrors === 1 ? "error" : "errors"}`)))
-          .when(needs > 0, d => d.child(div().text_color(statusColor(t, "blocked")).child(`${needs} waiting`)))
-          .when(done > 0, d => d.child(div().text_color(statusColor(t, "done")).child(`${done} done`))))))
+        .when(raw.length > 0, (el) => el.child(div().font_medium().text_color(t.muted).child(String(raw.length))))
+        .children(badges.map(({ group, label, short, count }) => {
+          const text = count + " " + label + (group === "error" && count !== 1 ? "s" : "");
+          return h_flex().id("ag-jump-" + group).h(22).rounded(5).px(3).items_center().text_size(10.5)
+            .text_color(statusColor(t, group)).hover(s => s.bg(t.hover)).cursor_pointer()
+            .tooltip(text + " · Go to next").accessibility_label(text)
+            .on_click(() => this.command("next-attention", group))
+            .child(compactCounts ? short + " " + count : text);
+        })))
       .child(h_flex()
         .id("ag-sort")
         .size(26)

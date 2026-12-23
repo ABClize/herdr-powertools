@@ -46,7 +46,7 @@ cp "$SHOTS/spotify-osascript.sh" "$DEMO/bin/osascript"
 # figures of the picture (RAM over 70%, for the second load color). The disk figure stays real.
 cat > "$DEMO/bin/macmon" <<'X'
 #!/bin/sh
-printf '%s\n' '{"cpu_usage_pct":0.23,"gpu_usage":[444,0.27],"memory":{"ram_total":17179869184,"ram_usage":14087492812},"temp":{"cpu_temp_avg":47.2,"gpu_temp_avg":44.1},"sys_power":16.1,"all_power":5.9,"cpu_power":4.2,"gpu_power":1.1}'
+printf '%s\n' '{"cpu_usage_pct":0.23,"pcpu_cores":[{"scaled_ratio":0.48},{"scaled_ratio":0.19},{"scaled_ratio":0.25},{"scaled_ratio":0.24}],"ecpu_cores":[{"scaled_ratio":0.12},{"scaled_ratio":0.17},{"scaled_ratio":0.14},{"scaled_ratio":0.25}],"gpu_usage":[444,0.27],"memory":{"ram_total":17179869184,"ram_usage":14087492812},"temp":{"cpu_temp_avg":47.2,"gpu_temp_avg":44.1},"sys_power":16.1,"all_power":5.9,"cpu_power":4.2,"gpu_power":1.1}'
 X
 chmod +x "$DEMO/bin/macmon"
 cat > "$DEMO/bin/docker" <<X
@@ -151,6 +151,9 @@ grep -rlE '(window|app)\(\)\?\.(active|visible)' "$A/mods" --include='*.js' | wh
     -e 's/!(window|app)\(\)\?\.(active|visible)/false/g' \
     -e 's/(window|app)\(\)\?\.(active|visible)/true/g' "$f"
 done
+
+# Match the processor label to the eight cores in the macmon fixture.
+sed -i '' 's/sysctl -n machdep.cpu.brand_string/echo Apple M2/' "$A/mods/machine-stats/parse.js"
 
 # ---- the fake projects ----
 now=$(date +%s)

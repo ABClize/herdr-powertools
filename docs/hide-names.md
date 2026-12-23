@@ -13,6 +13,8 @@ What stays as it is:
 - `main`, `master`, `develop`, `dev`, `staging`, `production`, `trunk`, `HEAD` and a branch's prefix (`feat/`, `fix/`, …).
 - What is Herdr's own: its menus and dialogs, and the window's title where the system shows it.
 
+In the [remote folder picker](spaces-sidebar.md), Hide Names masks the path, gives subfolders aliases and hides error details. Opening a folder still uses its real path. The system folder picker on this computer shows real names.
+
 In [Go To](go-to.md), Hide Names disguises the results and disables message previews. Your typed search stays visible.
 
 In [Agent Usage](usage.md#subscriptions), Hide Names disguises account labels and remote machine names in the dashboard, sidebar and settings. The Claude and Pi setup guides hide private folders while keeping filenames visible. Copy buttons still put the full paths and commands on the clipboard.

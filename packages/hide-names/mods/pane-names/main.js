@@ -14,7 +14,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { terminals, panes, props, run, theme, home, layout, shared, spaces } from "herdr";
+import { terminals, panes, props, run, theme, home, layout, shared, spaces, settings } from "herdr";
 // names: a made-up folder, branch and name while shared `names.hidden` is on.
 import * as alias from "./alias.js";
 import { activity, roleFor, roleStyle } from "./profile.js";
@@ -87,12 +87,12 @@ function terminalHistoryTarget(bottom) {
 export default class Pane extends View {
   init() { this.hovered = false; }
 
-  button(t, id, icon, command, args) {
+  button(t, id, icon, label, command, args) {
     return div()
       .id(id)
-      .p(3)
-      .rounded(4)
-      .text_color(t.dim)
+      .size(24).flex_none().flex().items_center().justify_center()
+      .rounded(5).cursor_pointer().accessibility_label(label).tooltip(label)
+      .text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -124,11 +124,26 @@ export default class Pane extends View {
     const bottom = paneFrame(layout())?.header?.position === "bottom";
     const pic = role ? icon({ icon: role.icon, tint: true }, 15, role.color) : icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const state = activity(p.status, term, base);
+    const alert = state.mark === "!" || state.label === "Needs reply";
+    // Reserve the four hover actions first. Below a full line, keep the branch
+    // beside the title and leave the full location in the title's tooltip.
+    const width = (this.width ?? Infinity) / settings().zoom;
+    const room = width - (this.hovered ? 110 : 0);
+    const compact = room < 260;
+    const available = room - (p.zoomed ? (compact ? 34 : 120) : 0) - (alert ? (compact ? 28 : 96) : 0);
+    const showBranch = Boolean(branch) && available >= (width < 260 ? 180 : 210);
+    const showFolder = Boolean(where) && available >= (branch ? 275 : 190);
+    const location = [where, branch].filter(Boolean).join("\n");
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
-      .px(14)
-      .gap(8)
+      .on_size_change(({ width }, cx) => {
+        if (width === this.width) return;
+        this.width = width;
+        cx.notify();
+      })
+      .px(width < 260 ? 7 : 14)
+      .gap(width < 260 ? 5 : 8)
       .items_center()
       .when(!background, el => el.bg(t.background))
       .text_size(12.5)
@@ -136,23 +151,36 @@ export default class Pane extends View {
       .on_click(() => run("pane.focus", { pane }))
       // names: mod panes keep their own side-button handlers.
       .when(Boolean(p.terminal) && terminalHistory, el => el.relative().child(terminalHistoryTarget(bottom)))
-      .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(role || p.focused || background ? 1 : 0.6).child(pic)))
-      .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
+      .when(Boolean(pic) && available >= 100, (el) => el.child(div().flex_none().opacity(role || p.focused || background ? 1 : 0.6).child(pic)))
+      .child(div().min_w(0).max_w(showFolder || showBranch ? Math.min(260, available * 0.42) : 260)
+        .truncate().text_ellipsis_middle().tooltip([name, location].filter(Boolean).join("\n"))
+        .font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .when(p.zoomed, el => el.child(h_flex().id(`ph-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(6)
         .bg(t.accent + "24").text_size(11).font_medium().text_color(t.accent).cursor_pointer()
         .hover(s => s.bg(t.accent + "38")).tooltip("Show all panes")
         .on_click((_e, cx) => { cx.stop_propagation(); run("pane.zoom", { pane }); })
         .child(svg("mods/pane-names/unzoom.svg").size(12))
-        .child(`Zoomed · ${all.filter(o => o.tab === p.tab).length} panes`)))
-      // names: `where` and `branch` are made up while hidden.
-      .child(div().flex_1().truncate().text_color(t.dim).child(branch ? `${where} · ${branch}` : where))
-      .when(state.mark === "spin", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(state.color).spin(900)))
-      .when(state.mark === "!" || state.label === "Needs reply", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(state.color + "26").text_size(10.5).font_semibold().text_color(state.color).child(state.label)))
+        .when(!compact, chip => chip.child(`Zoomed · ${all.filter(o => o.tab === p.tab).length} panes`))))
+      // Keep the working directory's tail and the branch independently readable in a split.
+      // names: use only the display values in the tooltip too.
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().items_center().gap(9).text_size(12).text_color(t.muted)
+        .when(showFolder, el => el.child(div().min_w(0).truncate().text_ellipsis_start().tooltip(location).child(where)))
+        .when(showBranch, el => el.child(h_flex().min_w(0).tooltip(location).gap(4).items_center()
+          .max_w(showFolder ? Math.min(180, available * 0.22) : 180)
+          .when(showFolder, group => group.flex_none())
+          .child(svg("mods/workspace-chrome/branch.svg").size(12).flex_none())
+          .child(div().min_w(0).truncate().text_ellipsis_middle().child(branch)))))
+      // A lone pane already has the tab's spinner. Splits need a mark per working pane.
+      .when(state.mark === "spin" && all.some(other => other.tab === p.tab && other.pane !== pane),
+        el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(state.color).spin(900)))
+      .when(alert, el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5)
+        .bg(state.color + "26").text_size(10.5).font_semibold().text_color(state.color)
+        .tooltip(state.label).child(compact ? "!" : state.label)))
       .when(state.label === "Done", el => el.child(div().size(7).flex_none().rounded(4).bg(state.color)))
-      .when(this.hovered, el => el
-        .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
-        .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
-        .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
-        .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })));
+      .when(this.hovered, el => el.child(h_flex().flex_none().gap(2).items_center()
+        .child(this.button(t, `ph-r-${pane}`, "split-right", "Split right", "pane.split", { direction: "right", pane }))
+        .child(this.button(t, `ph-d-${pane}`, "split-down", "Split down", "pane.split", { direction: "down", pane }))
+        .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", p.zoomed ? "Show all panes" : "Zoom pane", "pane.zoom", { pane }))
+        .child(this.button(t, `ph-x-${pane}`, "close", "Close pane", "pane.close", { pane }))));
   }
 }

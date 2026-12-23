@@ -1,5 +1,6 @@
 // Adapted from Herdr 0.1.21 new-menu (Apache-2.0). Start terminals and
 // agents in the project shown by Spaces.
+import * as alias from "./alias.js";
 import { newTerminal } from "./project-tab.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -47,7 +48,12 @@ export default class WorkspaceMenu {
     const t = theme();
     return h_flex().id(id).h(31).px(9).gap(10).rounded(7).items_center().flex_none()
       .text_color(enabled ? t.foreground : t.dim).when(enabled, el => el.hover(s => s.bg(t.selected)))
-      .on_click(() => { if (enabled) { closeOverlay(props().overlay); action(); } })
+      .when(enabled, el => el.cursor_pointer())
+      .on_click(() => {
+        if (!enabled) return;
+        closeOverlay(props().overlay);
+        if (spaces().find(s => s.active)?.id === this.spaceId) action();
+      })
       .child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(t.dim).child(hint));
   }
   render() {
@@ -55,7 +61,14 @@ export default class WorkspaceMenu {
     const space = spaces().find(s => s.active);
     // Never mix a cached machine's agent list with another space's launch target.
     if (space?.id !== this.spaceId) return div();
-    const startAgent = agent => newTerminal(space, agent.run);
+    const on = space?.machine ?? null;
+    const hidden = shared("names.hidden") === true;
+    const project = hidden ? alias.project(space?.name) : space?.name;
+    const machine = on ? (hidden ? alias.machine(on) : on)
+      : hidden ? "Local" : shared("machine-stats")?.machines?.[""]?.device || "Local";
+    const startAgent = agent => {
+      if (spaces().find(s => s.active)?.id === this.spaceId) newTerminal(space, agent.run);
+    };
     const installed = installedAgents(this.agents);
     const choices = installed.map((agent, i) => {
       const role = roleStyle(roleKey(agent.run), t, "tabs-names");
@@ -66,7 +79,10 @@ export default class WorkspaceMenu {
     });
     const split = choices.findIndex(item => !item.role);
     const divider = split > 0 ? 11 : 0;
-    return v_flex().min_h(0).w_full().h(Math.min(491, 167 + divider + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
+    const resume = space && !on && installed.some(a => /^codex-(dev|research|writer)$/.test(a.key) && a.run?.length);
+    const glyph = name => svg("mods/workspace-chrome/" + name + ".svg").size(14);
+    const fixed = 10 + 34 + 31 + 28 + 11 + 4 * 31 + (resume ? 31 : 0);
+    return v_flex().min_h(0).w_full().h(Math.min(505, fixed + divider + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
       .id("new-menu").track_focus(this.handle)
       .on_key_down((e) => {
         if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
@@ -75,14 +91,25 @@ export default class WorkspaceMenu {
         closeOverlay(props().overlay);
         startAgent(agent);
       })
+      .when(Boolean(space), el => el.child(h_flex().h(34).px(9).gap(7).items_center().flex_none()
+        .tooltip([project, machine].filter(Boolean).join(" · "))
+        .child(glyph(on ? "server" : "monitor").text_color(t.accent))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(project || "Space"))
+        .child(div().max_w(108).truncate().text_size(11).text_color(t.muted).child(machine))))
       .child(this.row("terminal", svg("icons/shell.svg").size(14), "Terminal", () => newTerminal(space), shortcut("tab.new")))
       .child(div().px(9).pt(8).pb(4).text_size(11).text_color(t.dim).child("Start an agent"))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
         .children(choices.flatMap(({ row }, i) => divider && i === split ? [div().flex_none().h(1).mx(4).my(5).bg(t.border), row] : [row]))
         .when(!installed.length && this.agents.length > 0 && !this.failed, el => el.child(div().px(9).py(6).text_color(t.muted).child("No agents installed")))
         .when(this.failed || this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))))
+      .when(resume, el => el.child(this.row("resume", glyph("clock"), "Resume Codex…", () =>
+        openOverlay({ mod: "spaces-sidebar", kind: "popup", width: 248, height: 180,
+          props: { menu: "codex-resume", target: { id: space.id, local: true } } }), "›")))
       .child(div().h(1).mx(4).my(5).bg(t.border))
-      .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new"), shortcut("space.new")))
+      .child(this.row("folder", glyph("folder"), "Open Folder…", () =>
+        openOverlay({ mod: "spaces-sidebar", kind: "dialog", width: on ? 550 : 380, height: on ? 450 : 120,
+          props: { pickSpace: { on } } })))
+      .child(this.row("space", glyph("plus"), "New space", () => run("space.new", { machine: on ?? "" }), shortcut("space.new")))
       .child(this.row("worktree", svg("mods/workspace-chrome/branch.svg").size(14), "New worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))
       .child(this.row("worktree-open", svg("mods/workspace-chrome/branch.svg").size(14), "Open worktree\u2026", () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "", Boolean(space)));
   }

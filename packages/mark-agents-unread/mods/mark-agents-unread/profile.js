@@ -1,5 +1,47 @@
 // Only use structured launch metadata. A prompt can contain arbitrary command examples.
-const roleNames = { dev: "Dev", research: "Research", writer: "Writer" };
+export const roleNames = { dev: "Dev", research: "Research", writer: "Writer" };
+
+// Only clean program-supplied titles. A manual name can contain a literal pipe.
+export function taskTitle(title, project, cwd) {
+  const text = title.replace(/^(?:\[ [!.] \] |[✋⏳✳✻✶✢✦⠁-⣿]️?\s*(?:- )?)+/u, "").trim();
+  const pipe = text.lastIndexOf(" | ");
+  if (pipe <= 0) return text;
+  const tail = text.slice(pipe + 3);
+  const folder = cwd?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  return tail && (tail === project || tail === folder) ? text.slice(0, pipe).trimEnd() : text;
+}
+
+// Task labels come only from agent metadata. Never inspect terminal output.
+export function reportedTask(item, term, project, cwd, saved) {
+  const base = cwd?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  const skip = [item.address, item.terminal, item.app, item.program?.key, item.program?.name,
+    roleNames[roleFor(item, term)], project, base].filter(Boolean).map(x => x.toLowerCase());
+  for (const raw of [term?.report?.title, item.title]) {
+    if (!raw || typeof raw !== "string") continue;
+    const text = taskTitle(raw, project, cwd);
+    if (!text || /^(?:[~\\/]|[a-z]:[\\/]|[^\s]+@[^\s]+:|\d+$)/i.test(text) || skip.includes(text.toLowerCase())) continue;
+    return text;
+  }
+  const last = saved?.[item.address ?? item.terminal];
+  return last && last.pane === item.pane && last.created === term?.created_ms &&
+    last.program === item.program?.key && (item.status === "idle" || item.status === "done") ? last.title : "";
+}
+
+// One title per live agent. Require both pane and terminal creation time for reuse.
+export function rememberTasks(agents, terminals, panes, previous) {
+  const next = {};
+  const byAddress = new Map(terminals.map(t => [t.address, t]));
+  const folders = new Map(panes.map(p => [p.pane, p.cwd]));
+  for (const a of agents) {
+    const t = byAddress.get(a.address);
+    if (!a.pane || !t?.created_ms || t.state && t.state !== "live") continue;
+    const cwd = folders.get(a.pane);
+    const live = reportedTask(a, t, a.space_name, cwd);
+    const title = live || reportedTask(a, t, a.space_name, cwd, previous);
+    if (title) next[a.address] = { pane: a.pane, created: t.created_ms, program: a.program?.key, title, retained: !live };
+  }
+  return next;
+}
 
 export function roleKey(argv) {
   if (!Array.isArray(argv)) return null;

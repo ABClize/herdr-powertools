@@ -14,7 +14,7 @@
 // tasks while the agents are here; this view reads them instead (`start()`), unless the Agent tasks
 // switch is off.
 
-import { panes, spaces, focused, layoutOptions, machines } from "herdr";
+import { panes, spaces, shared, focused, layoutOptions, machines } from "herdr";
 import { failures } from "./profile.js";
 import { tree, labelsOf, nameUnder, helperChoices, helpersOf, kidStatus, agentRow, subRow, RANK } from "./agent-row.js";
 import { openAgentMenu } from "./agent-menu.js";
@@ -109,7 +109,7 @@ export class UnderSpaces {
     this.all = all;
     this.groups = bySpace(pins.drawn(list), all);
     this.byAddress = new Map(list.map((a) => [a.address, a]));
-    this.labelOf = labelsOf(list, panes(), spaces());
+    this.labelOf = labelsOf(list, panes(), spaces(), new Map(all.map(t => [t.address, t])), shared("agents.taskTitles"));
     this.choices = helperChoices();
     this.shown = focused()?.agent ?? null;
     this.hidden = namesHidden();
@@ -176,7 +176,7 @@ export class UnderSpaces {
   }
 
   row(t, a, pl, subs, helpers) {
-    const { label, more } = this.labelOf(a);
+    const { label, more, suffix } = this.labelOf(a);
     const name = nameUnder({ label, more }, a) || a.program?.name || "Agent";
     // Use the short warning and drop the age before squeezing out the name.
     const compactMark = a.status === "blocked" && this.width - pl < 205;
@@ -187,8 +187,9 @@ export class UnderSpaces {
     return agentRow(t, a, {
       unified: true,
       compactMark,
-      name: hidden ? alias.label(name, a.program?.name) : name,
+      name: [hidden ? alias.label(name, a.program?.name) : name, suffix].filter(Boolean).join(" · "),
       machine: shownMachine,
+      machineInk: this.colorFor(machine),
       tip: [shownMore, shownMachine].filter(Boolean).join(" · "),
       when: !compactMark && typeof a.since === "number" ? Math.min(a.since, this.now) : 0,
       now: this.now,

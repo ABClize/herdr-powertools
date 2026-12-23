@@ -12,7 +12,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, shared, setShared, layoutOptions } from "herdr";
-import { activityKind, statusColor } from "./profile.js";
+import { activityKind, statusColor, reportedTask } from "./profile.js";
 import { toggle as toggleUnread } from "./unread.js";
 import * as pins from "./agent-pins.js";
 import * as alias from "./alias.js";
@@ -20,53 +20,44 @@ import * as alias from "./alias.js";
 export const HELPERS = "agents.helpersFolded";
 export const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 
-// Drops what an agent puts before its title: a status glyph or spinner and the separator
-// after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
-// Stops at an opening bracket or quote, so a title that starts with one ("[web] login") keeps it,
-// and at an emoji ("🔴 login", "❤️ deploy"), except for known status marks.
-export const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]️?(?=\s)|(?!(?:\p{Emoji}️|[#*]⃣))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
+// Both lists use the same host snapshot. Sorting keeps colors independent of focus and row order.
+export function machineColors(t, slots) {
+  const remotes = slots.map(m => m.name).filter(Boolean).sort();
+  const palette = [t.ansi5, t.ansi6, t.ansi3, t.ansi13, t.ansi14];
+  return name => name ? palette[Math.max(0, remotes.indexOf(name)) % palette.length] : t.ansi4 ?? t.accent;
+}
 
-export function leadPanes(all) {
-  const leads = new Map();
-  for (const p of all) {
-    if (!p.terminal) continue;
-    const current = leads.get(p.tab);
-    // First agent, else first focused terminal, else first terminal in the tab.
-    if (!current || (!current.program?.agent && (p.program?.agent || (!current.focused && p.focused)))) leads.set(p.tab, p);
+// Match the agent's own pane even when a tab contains several agents.
+// Decide collisions before folding groups so labels stay stable when rows move.
+export function labelsOf(list, ps, sp, terms, saved) {
+  const tabs = new Map(sp.flatMap(s => s.tabs).map(tab => [tab.id, tab]));
+  const numbers = new Map(), panes = new Map();
+  for (const p of ps) {
+    const n = (numbers.get(p.tab) ?? 0) + 1;
+    numbers.set(p.tab, n);
+    if (p.terminal) panes.set(p.terminal, { pane: p, position: n });
   }
-  return leads;
-}
-
-export function title(tab, l) {
-  const prog = l?.program?.name;
-  const live = clean(l?.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
-  const path = /^[~/]|^[A-Za-z]:\\/.test((l?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
-  return (tab.name === prog || !tab.named) && telling ? live : tab.name;
-}
-
-// A row reads "space · detail": the detail is a tab someone named or the agent's own title, never an
-// automatic tab number unless two rows of a space would otherwise read the same.
-// `list`: the agents drawn; `ps`, `sp`: panes() and spaces(), read once by the caller.
-// Returns (a) => { label, more }.
-export function labelsOf(list, ps, sp) {
-  const tabCounts = new Map();
-  for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
-  const leads = leadPanes(ps);
-  const tabs = new Map(sp.flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));
-  const labels = new Map(list.map((a) => {
-    const tab = tabs.get(a.tab);
-    const many = tabCounts.get(a.tab) > 1;
-    return [a.address, tab ? title(many ? { ...tab, named: false } : tab, many ? a : leads.get(a.tab)) : (a.title || a.program?.name || "")];
-  }));
-  const detail = new Map(list.map((a) => [a.address, /^\d+$/.test(labels.get(a.address)) ? null : labels.get(a.address)]));
-  const seen = {};
-  for (const a of list) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
+  const labels = new Map(), seen = new Map();
   for (const a of list) {
-    if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, labels.get(a.address));
+    const tab = tabs.get(a.tab);
+    const { pane, position } = panes.get(a.address) ?? {};
+    const manual = a.pane_name || pane?.name || (tab?.named && tab.name);
+    const item = { ...a, title: a.title || pane?.title };
+    const task = manual || reportedTask(item, terms?.get(a.address), a.space_name, pane?.cwd, saved);
+    const label = task || tab?.name || a.program?.name || "";
+    const more = task || (/^\d+$/.test(label) ? null : label);
+    const key = JSON.stringify([a.space ?? a.space_name, more]);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    labels.set(a.address, { label, more, key, position });
   }
-  return (a) => ({ label: labels.get(a.address), more: detail.get(a.address) });
+  return a => {
+    const { label, more, key, position } = labels.get(a.address);
+    if (seen.get(key) < 2) return { label, more };
+    const index = tabs.get(a.tab)?.index ?? a.tab_index;
+    const pane = numbers.get(a.tab) > 1 && position;
+    const suffix = [index != null && "Tab " + index, pane && "Pane " + pane].filter(Boolean).join(" · ");
+    return suffix ? { label, more, suffix } : { label, more: more ?? label };
+  };
 }
 
 // The name a row under its space says: its detail, else the program for an automatic tab number.
@@ -189,6 +180,10 @@ export function agentRow(t, a, o) {
   const { name, more = null, full = false, machine = null, tip = "", when = 0, now = Date.now(), hovered = false,
     setHovered = () => {}, onMenu = () => {}, subs = [], helpers = NO_HELPERS, listed = new Map(), chip = null,
     compactMark = false, unified = false, pl = 8, h = 30 } = o;
+  const twoLines = o.subtitle != null;
+  const ink = o.machineInk ?? t.muted;
+  const badge = machine && div().min_w(0).max_w(twoLines ? 88 : 64).px(5).rounded(4).truncate()
+    .text_size(10).font_medium().bg(ink + "20").text_color(ink).child(machine);
   const pic = icon(a.program, 15, o.accent ?? t.foreground);
   const idle = a.status === "idle" && !a.focused;
   const isPinned = a.pinned;
@@ -257,8 +252,8 @@ export function agentRow(t, a, o) {
     .rounded(7)
     .flex_none()
     .items_center()
-    .when(a.focused, (el) => el.bg(t.selected))
-    .hover((s) => s.bg(t.hover))
+    .when(a.focused, el => el.bg(t.accent + "20"))
+    .when(!a.focused, el => el.hover(s => s.bg(t.hover)))
     .cursor_pointer()
     .tooltip(tip)
     .on_hover((on, cx) => {
@@ -271,14 +266,16 @@ export function agentRow(t, a, o) {
     // The icon folds the helpers too, unless one needs you.
     .when(Boolean(pic), (el) => el.child(div().id(`agent-fold-${a.address}`).flex_none()
       .when(subs.length > 0 && !helpers.forced, (el) => el.on_click(toggleHelpers(a, helpers.folded))).child(pic)))
-    .child(o.subtitle ? v_flex().flex_1().min_w(0).gap(2)
-      .child(div().truncate().text_size(12.5).font_medium().text_color(idle ? t.muted : t.foreground).child(name))
-      .child(div().truncate().text_size(11).text_color(t.muted).child(o.subtitle))
+    .child(twoLines ? v_flex().flex_1().min_w(0).gap(2)
+      .child(div().truncate().text_size(13).font_medium().text_color(idle && !a.focused ? t.muted : t.foreground).child(name))
+      .child(h_flex().min_w(0).items_center().gap(5)
+        .when(Boolean(badge), el => el.child(badge))
+        .when(Boolean(o.subtitle), el => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(o.subtitle))))
       : h_flex().flex_1().min_w(0).items_center().gap(5)
       .child(div().min_w(0).max_w(full && more ? 112 : 200).truncate().text_color(idle ? t.muted : t.foreground)
         .when(unified && a.status === "done", (el) => el.font_semibold()).child(name))
       .when(full && Boolean(more), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${more}`))))
-    .when(Boolean(machine), (el) => el.child(div().text_size(10).text_color(t.dim).child(machine)))
+    .when(!twoLines && Boolean(badge), el => el.child(badge))
     .when(Boolean(chip), (el) => el.child(chip))
     .when(subs.length > 0, (el) => el.child(fold(t, a, subs, helpers, listed)))
     .when(hovered, (el) => el.child(pin))

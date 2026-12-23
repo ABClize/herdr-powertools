@@ -229,8 +229,12 @@ function card(s, t, { title, local, mod, namesHidden }) {
   const cores = (label, loads, mhz) => ends(
     [span(label, t.muted).w(CORE_LABEL_W), div().flex_1().min_w(0).child(coreBars(loads, t, failed))],
     mhz != null && mono(clock(mhz), soft));
+  // macmon groups physical cores. The other platforms report logical processors.
+  const physical = (m.clusters ?? []).reduce((n, cluster) => n + cluster.cores.length, 0);
+  const cpus = m.cores?.length;
+  const count = physical ? `${physical} core${physical === 1 ? "" : "s"}` : cpus ? `${cpus} CPU${cpus === 1 ? "" : "s"}` : "";
   const cpu = section(
-    heading(mod, "cpu", "CPU", t, { detail: m.cpuName && words(cpuLabel(m.cpuName), t.muted), value: pct(s.cpu), ink: load(s.cpu).text }),
+    heading(mod, "cpu", "CPU", t, { detail: [m.cpuName && words(cpuLabel(m.cpuName), t.muted), count && span(count, t.muted)], value: pct(s.cpu), ink: load(s.cpu).text }),
     bar(s.cpu, load(s.cpu).fill, t, BAR_H),
     ...(m.clusters ?? []).map(k => cores(`${k.label}-cores`, k.cores, k.mhz)),
     m.cores?.length > 0 && cores("Cores", m.cores, m.cpuMHz),
@@ -247,13 +251,17 @@ function card(s, t, { title, local, mod, namesHidden }) {
   );
 
   const ramSizes = m.ramTotal != null && m.ramUsed != null;
+  const swap = m.swapUsed;
+  const mb = swap / 2 ** 20;
+  const smallSwap = mb > 0 && mb < 1 ? "<1 MB" : Math.round(mb) + " MB";
   const ram = section(
     heading(mod, "ram", "RAM", t, { detail: ramSizes && mono(sizeOf(m.ramTotal), t.muted), value: pct(s.ram), ink: load(s.ram).text }),
     bar(s.ram, load(s.ram).fill, t, BAR_H),
     s.pressure && pair("Memory pressure", s.pressure),
     ramSizes && pair("Used", sizeOf(m.ramUsed, m.ramTotal)),
     ramSizes && pair("Free", sizeOf(m.ramTotal - m.ramUsed, m.ramTotal)),
-    m.swapTotal > 0 && m.swapUsed != null && pair("Swap", usedOf(m.swapUsed, m.swapTotal)),
+    m.swapTotal > 0 && Number.isFinite(swap) && swap >= 0 && pair("Swap",
+      swap < GiB ? smallSwap + " / " + sizeOf(m.swapTotal) : usedOf(swap, m.swapTotal)),
   );
 
   // Every local disk when the machine lists them (the system one first, as the row's), else the
@@ -301,18 +309,23 @@ const diskLabel = (s) => (s.more?.diskKind === "HDD" ? "HDD" : "SSD");
 
 /**
  * A machine's power and temperature, for the right end of its header line: "⚡18W 🌡35°", or
- * null when the machine tells neither. `t` is theme(); `mod` is the folder the icons are in.
+ * the current round trip in Spaces. Keep power and temperature in the card on tight remote headers.
  */
-export function statsSide(s, t, { mod = "machine-stats", compact = false } = {}) {
-  if (!s || (s.watts == null && s.temp == null)) return null;
+export function statsSide(s, t, { mod = "machine-stats", compact = false, sidebarWidth } = {}) {
+  if (!s) return null;
+  const latency = sidebarWidth && !s.error && Number.isFinite(s.responseMs) && s.responseMs > 0;
+  const vitals = (!latency || sidebarWidth >= 312) && (s.watts != null || s.temp != null);
+  if (!vitals && !latency) return null;
   const size = compact ? SIZE_COMPACT : SIZE;
   const ink = s.error ? t.dim : t.muted;
   const item = (name, text) => h_flex().flex_none().gap(2).items_center()
     .child(icon(mod, name).size(size).text_color(t.dim))
     .child(div().text_color(ink).child(text));
   return h_flex().flex_none().gap(6).items_center().text_size(size)
-    .when(s.watts != null, (el) => el.child(item("power", `${int(s.watts)}W`)))
-    .when(s.temp != null, (el) => el.child(item("temp", `${int(s.temp)}°`)));
+    .when(vitals && s.watts != null, (el) => el.child(item("power", `${int(s.watts)}W`)))
+    .when(vitals && s.temp != null, (el) => el.child(item("temp", `${int(s.temp)}°`)))
+    .when(latency, el => el.child(span(s.responseMs + " ms", ink)
+      .tooltip("Herdr round trip including remote process startup")));
 }
 
 /**
@@ -321,7 +334,7 @@ export function statsSide(s, t, { mod = "machine-stats", compact = false } = {})
  * `namesHidden` (hide names is on), `machine` (its name, null for this computer),
  * `mod` (the folder the icons are in).
  */
-export function statsRow(s, t, { id = "local", compact = false, px = 8, namesHidden = false, machine = null, mod = "machine-stats" } = {}) {
+export function statsRow(s, t, { id = "local", compact = false, px = 8, namesHidden = false, machine = null, mod = "machine-stats", sidebarWidth } = {}) {
   const size = compact ? SIZE_COMPACT : SIZE;
   // Any figure is worth a row: a cut read can bring the disk alone ("–" for the rest).
   if (!s || (s.cpu == null && s.ram == null && s.disk == null)) {
@@ -338,8 +351,8 @@ export function statsRow(s, t, { id = "local", compact = false, px = 8, namesHid
     s.pressure && `Pressure: ${s.pressure}`), s.ram, "load", t, o);
   const disk = col("disk", tip(diskLabel(s), m.diskFree != null && `${sizeOf(m.diskFree, m.diskTotal ?? m.diskFree)} free`), s.disk, "disk", t, o);
   const pair = (a, b) => h_flex().flex_1().min_w(compact ? PAIR_W_COMPACT : PAIR_W).gap(GAP).items_start().child(a).child(b);
-  const row = h_flex().id(`stats-${id}`).flex_none().px(px).pt(3).pb(5).mb(2).gap_x(GAP).gap_y(6).items_start().text_size(size)
-    .rounded(6).cursor_pointer().hover((st) => st.bg(t.hover))
+  const row = h_flex().id(`stats-${id}`).flex_none().px(px).pt(3).pb(sidebarWidth ? 3 : 5).mb(sidebarWidth ? 1 : 2).gap_x(GAP).gap_y(6).items_start().text_size(size)
+    .rounded(6).cursor_pointer().when(!sidebarWidth || Boolean(s.error), el => el.hover(st => st.bg(t.hover)))
     // Four columns: two pairs, which wrap into two lines on a very narrow sidebar.
     .when(s.gpu != null, (el) => el.flex_wrap().child(pair(cpu, col("gpu", tip("GPU", m.gpuName, m.gpuMHz != null && clock(m.gpuMHz)), s.gpu, "load", t, o))).child(pair(ram, disk)))
     // No GPU reading (no NVIDIA GPU on Linux or Windows): no GPU column, and three columns fit
@@ -349,8 +362,34 @@ export function statsRow(s, t, { id = "local", compact = false, px = 8, namesHid
   const title = machine == null ? "This computer" : namesHidden ? "Remote" : machine;
   // A click opens the card, and a click outside it or Escape closes it: the pointer crosses the
   // row on its way to the spaces, where a card on hover kept opening unasked.
-  // flex_none: the list's other children don't shrink; without it a list long enough to scroll
-  // squashes the row.
+  // A Popover has no layout box. Keep flex_none on its trigger.
+  let trigger = row;
+  if (sidebarWidth && !s.error) {
+    const system = s.release || OS[s.os];
+    const uptime = Number.isFinite(m.uptime) && m.uptime >= 0 ? upFor(m.uptime) : "";
+    const compactSize = b => sizeOf(b).replace(/\.0 (GB|TB)$/, " $1");
+    const warning = s.pressure === "Warning" || s.pressure === "Critical";
+    const memory = Number.isFinite(m.ramTotal) && m.ramTotal > 0 && Number.isFinite(m.ramUsed) && m.ramUsed >= 0
+      ? "RAM " + usedOf(m.ramUsed, m.ramTotal).replace(/\.0\b/g, "").replace(" / ", "/") : "";
+    const free = Number.isFinite(m.diskFree) && m.diskFree >= 0 ? compactSize(m.diskFree) + " free" : "";
+    const line = () => h_flex().flex_none().px(px).gap(6).h(17).text_size(sidebarWidth >= 268 ? 11 : 10.5).items_center().text_color(t.muted);
+    const summary = v_flex().flex_none().rounded(6).cursor_pointer().hover(st => st.bg(t.hover));
+    if (system || uptime || warning) {
+      const alert = warning ? span("RAM " + s.pressure, s.pressure === "Critical" ? t.ansi13 : t.ansi5) : null;
+      const status = line().tooltip([system, uptime, warning && "Memory pressure: " + s.pressure].filter(Boolean).join(" · "))
+        .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).child(system || ""));
+      if (alert && sidebarWidth >= 252) status.child(alert);
+      if (uptime) status.child(span(uptime, t.muted));
+      summary.child(status);
+      if (alert && sidebarWidth < 252) summary.child(line().child(alert));
+    }
+    summary.child(row);
+    if (memory && free && sidebarWidth < 232) summary.child(line().child(memory)).child(line().child(free));
+    else if (memory || free) summary.child(line()
+      .child(div().flex_1().min_w(0).truncate().child(memory || free))
+      .when(Boolean(memory && free), el => el.child(span(free, t.muted))));
+    trigger = summary;
+  }
   return Popover.new(`stats-card-${id}`).anchor("top_left")
-    .flex_none().trigger(row).content(card(s, t, { title, local: machine == null, mod, namesHidden }));
+    .trigger(trigger).content(card(s, t, { title, local: machine == null, mod, namesHidden }));
 }

@@ -244,3 +244,49 @@ test("the card gives the row's disk figure to the system disk only", () => {
   assert.match(card, /50%/);
   assert.doesNotMatch(card, /90%/);
 });
+
+test("sidebar shows the OS, uptime and capacity only for current valid readings", () => {
+  const GiB = 2 ** 30;
+  const more = { cpuName: "Apple M4", uptime: 90000, ramUsed: 10 * GiB, ramTotal: 16 * GiB, diskFree: 90 * GiB };
+  const read = (info, error) => texts(statsRow({ os: "mac", cpu: 32, ram: 63, disk: 82, more: info, error }, {}, { sidebarWidth: 268 }).kids[0]).join(" ");
+  const rich = read(more);
+  assert.match(rich, /macOS/);
+  assert.match(rich, /up 1d 1h/);
+  assert.match(rich, /10.*16 GB/);
+  assert.match(rich, /90 GB free/);
+  assert.match(rich, /63%/);
+  assert.doesNotMatch(read({ ramUsed: 0, diskFree: null }), /GB|NaN|undefined/);
+  assert.doesNotMatch(read(more, "timeout"), /GB|up 1d/);
+  assert.match(read({ diskFree: 0 }), /0 GB free/);
+});
+
+test("processor, core count and swap stay in details, pressure warnings stay visible", () => {
+  const read = (s, part = 0) => texts(statsRow({ cpu: 8, ...s }, {}, { sidebarWidth: 268 }).kids[part]).join(" ");
+  const mac = { os: "mac", release: "macOS 15.2", pressure: "Normal",
+    more: { cpuName: "Apple M4", clusters: [{ label: "P", cores: [2, 8] }, { label: "E", cores: [1, 0, 3, 2] }] } };
+  assert.match(read(mac), /macOS 15\.2/);
+  assert.doesNotMatch(read(mac), /Apple|cores|Pressure|Normal/);
+  assert.match(read(mac, 1), /Apple M4.*6 cores.*Memory pressure Normal/);
+  for (const pressure of ["Warning", "Critical"]) {
+    assert.match(read({ ...mac, pressure }), new RegExp("RAM " + pressure));
+    assert.doesNotMatch(read({ ...mac, pressure, error: "timeout" }), /macOS|Warning|Critical/);
+  }
+  const linux = { os: "linux", release: "Ubuntu 24.04 LTS",
+    more: { cpuName: "AMD EPYC", cores: [8], swapTotal: 2 ** 30, swapUsed: 71 * 2 ** 20 } };
+  assert.match(read(linux), /Ubuntu 24\.04 LTS/);
+  assert.doesNotMatch(read(linux), /EPYC|1 CPU|Swap/);
+  assert.match(read(linux, 1), /AMD EPYC.*1 CPU.*Swap 71 MB \/ 1.0 GB/);
+  assert.match(read({ ...linux, more: { ...linux.more, cores: [1, 2], swapUsed: 0 } }, 1), /2 CPUs.*Swap 0 MB/);
+  assert.doesNotMatch(read({ ...linux, more: { cores: [], swapTotal: 1024, swapUsed: null } }, 1), /0 CPUs|Swap|Pressure|undefined/);
+});
+
+test("remote response time goes in the Spaces header only while current", () => {
+  const remote = { os: "linux", responseMs: 265 };
+  const header = (s, sidebarWidth = 281) => texts(statsSide(s, {}, { sidebarWidth }));
+  assert.deepEqual(header(remote), ["265 ms"]);
+  assert.deepEqual(header({ ...remote, error: "timeout" }), []);
+  assert.deepEqual(header({ ...remote, responseMs: null }), []);
+  assert.deepEqual(header({ ...remote, watts: 22, temp: 42 }, 360), ["[power]", "22W", "[temp]", "42°", "265 ms"]);
+  assert.deepEqual(header({ ...remote, watts: 22, temp: 42 }, 235), ["265 ms"]);
+  assert.equal(statsSide(remote, {}), null);
+});

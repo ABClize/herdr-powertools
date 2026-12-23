@@ -134,3 +134,31 @@ test("the shortcut ignores a previous position from another pane and skips clear
   assert.equal(nextAttention(initial, "a", cycle).address, "b");
   assert.equal(nextAttention(after, "other", cycle).address, "a");
 });
+
+test("error, waiting and done jumps follow the same order as the picker and stay in their group", () => {
+  const list = [agent("old", "blocked", 1), agent("new", "blocked", 10), agent("bad", "blocked", 12),
+    agent("first", "done", 9), agent("last", "done", 7)];
+  const terminals = [{ address: "bad", state: "live", report: { kind: "error" } }];
+  const ordered = byAttention(list, terminals);
+  assert.deepEqual(items(rows(model(list, { terminals }))).map(r => r.agent.address), ["bad", "old", "new", "first", "last"]);
+  assert.equal(nextAttention(ordered, null).address, "bad");
+  assert.equal(nextAttention(ordered, null, {}, "blocked").address, "old");
+  assert.equal(nextAttention(ordered, "new", {}, "blocked").address, "old");
+  assert.equal(nextAttention(ordered, "old", {}, "done").address, "first");
+  assert.equal(nextAttention(ordered, "first", {}, "error").address, "bad");
+});
+
+test("search by role and project uses the same title as tabs, with manual names first", () => {
+  const a = agent("t1", "idle", 5, "⠇ Check login | Atlas");
+  const data = model([a], { query: "Dev Atlas", terminals: [
+    { address: "t1", state: "live", foreground: { argv: ["codex", "-p", "dev"] } },
+  ] });
+  const [match] = items(rows(data));
+  assert.equal(match?.title, "Check login");
+  assert.match(match.detail, /Dev/);
+  const named = { ...space, tabs: [{ ...tab, named: true, name: "Backend" }] };
+  assert.equal(items(rows({ ...data, spaces: [named], query: "login dev" }))[0].title, "Backend");
+  assert.equal(items(rows({ ...data, query: "Research" })).length, 0);
+  const [hidden] = items(rows({ ...data, hidden: true }));
+  assert.doesNotMatch(hidden.title + hidden.detail, /login|Atlas|remote/i);
+});

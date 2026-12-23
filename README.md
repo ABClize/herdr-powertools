@@ -73,7 +73,7 @@ See each space’s branch, agents and containers. Drag a space into a folder and
 
 ### Machine Stats
 
-Under each machine in the sidebar, how busy it is: CPU, GPU, RAM and disk, with power and temperature. This computer and every connected machine, macOS, Linux or Windows, read every 10 seconds while Herdr is in front, with nothing installed on the other machines. [What each figure is, and the limits](docs/machine-stats.md)
+See each machine’s system version, uptime, resource usage, free disk space and network speeds in the sidebar. Click the meters for processor and memory details. This computer and every connected machine, macOS, Linux or Windows, read every 10 seconds while Herdr is in front, with nothing installed on the other machines. [What each figure is, and the limits](docs/machine-stats.md)
 
 ![The Spaces sidebar with CPU, GPU, RAM and SSD figures, power and temperature under This computer](docs/images/machine-stats.webp)
 
@@ -154,7 +154,7 @@ Search in any view, unfold an issue to read it, and **Copy for agent** puts it o
 
 ### Go To
 
-**See who needs you.** Press <kbd>Cmd</kbd>+<kbd>P</kbd> to preview the longest waiting agent’s question. Press Enter to open its pane, or type to find another agent, space, tab or terminal.
+**See who needs you.** Press <kbd>Cmd</kbd>+<kbd>P</kbd> to see errors and preview waiting requests. Press Enter to open a pane or search by role, task or project.
 
 ![Go To showing the command an agent needs approval to run](docs/images/go-to.webp)
 

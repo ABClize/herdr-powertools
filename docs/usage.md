@@ -227,7 +227,7 @@ If Codex briefly reports a later reset and then returns to the original window, 
 
 ## The sidebar widget
 
-The Rainpond sidebar shows the Codex weekly limit as a remaining percentage and a reset countdown. The bar shrinks as the quota is spent. Its marker shows how much would remain at an even pace. Other subscriptions show their most urgent limit. Click the readings to open the dashboard or the compact list in [Simple mode](#simple-mode). The widget uses 42 px for one reading, 62 px for two, 84 px for three and up to 144 px for six. Extra rows scroll. A custom height stays in place.
+The Rainpond sidebar shows the Codex weekly limit as a remaining percentage and a reset countdown. When Codex is the only reading, a second line shows the weekly reset date and time in the computer’s local time. At smaller sizes, hover for the date and countdown. The bar shrinks as the quota is spent. Its marker shows how much would remain at an even pace. Other subscriptions show their most urgent limit. Click the readings to open the dashboard or the compact list in [Simple mode](#simple-mode). The widget uses 42 px for one line, 62 px for two, 84 px for three and up to 144 px for six. Extra rows scroll. A custom height stays in place.
 
 - **Hover.** Point at a row to see the quota window, reset time and age of the reading. Open the dashboard for forecasts.
 - **Freshness.** Claude, Copilot, Antigravity, Codex CLI and imported readings older than six hours appear dimmed. After the last known window resets, **Awaiting reading** appears until the next report. An agent that has never reported a quota has no limit row. A fresh 0% is a valid reading.

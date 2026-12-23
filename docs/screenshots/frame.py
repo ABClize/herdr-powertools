@@ -63,7 +63,10 @@ def mat(size, m):
 def card_image(root, c, base):
     im = Image.open(root / c["src"]).convert("RGBA")
     if "crop" in c:
-        x, y, w, h = c["crop"]; im = im.crop((x, y, x + w, y + h))
+        x, y, w, h = c["crop"]
+        if "reference_height" in c:
+            y += (im.height - c["reference_height"]) // 2
+        im = im.crop((x, y, x + w, y + h))
     s = c.get("scale", 1.0)
     if "fit" in c:
         s = min(c["fit"][0] / im.width, c["fit"][1] / im.height)

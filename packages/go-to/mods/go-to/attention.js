@@ -1,6 +1,8 @@
 // Shared by Go To and Agents Sidebar. Reading this list never settles a mark
 // or changes the sidebar order used by agent.next and the number keys.
-const priority = { blocked: 0, done: 1, working: 2, idle: 3 };
+import { activityKind } from "./profile.js";
+
+const priority = { error: -1, blocked: 0, done: 1, working: 2, idle: 3 };
 
 export function byAttention(agents, terminals, marks) {
   const live = new Map(terminals.filter(t => t.state === "live").map(t => [t.address, t]));
@@ -28,18 +30,23 @@ export function byAttention(agents, terminals, marks) {
       title: t.name || t.title, program: t.program, report: t.report, status, since: t.status_ms,
     });
   }
+  // Keep Core's status intact. Helpers can report an error separately from blocked.
+  for (const a of list) a.group = activityKind(a.status, live.get(a.address));
   // Oldest wait first. Among finished replies, put the newest first.
   return list.sort((a, b) => {
-    if (a.status !== b.status) return priority[a.status] - priority[b.status];
+    if (a.group !== b.group) return priority[a.group] - priority[b.group];
     if (a.since == null || b.since == null) return Number(a.since == null) - Number(b.since == null);
-    return a.status === "blocked" ? a.since - b.since : b.since - a.since;
+    return a.group === "blocked" || a.group === "error" ? a.since - b.since : b.since - a.since;
   });
 }
 
 // Opening a reply turns it idle. Remember which addresses followed it so
 // the next jump can continue even after the sidebar clears its unread mark.
-export function nextAttention(list, current, cycle = {}) {
-  const waiting = list.filter(a => a.status === "blocked" || a.status === "done");
+export function nextAttention(list, current, cycle = {}, group) {
+  const waiting = list.filter(a => {
+    const kind = a.group ?? a.status;
+    return group ? kind === group : kind === "error" || kind === "blocked" || kind === "done";
+  });
   const i = waiting.findIndex(a => a.address === current);
   let next = i + 1;
   if (i < 0 && current && current === cycle.reply && list.some(a => a.address === current && a.status === "idle")) {

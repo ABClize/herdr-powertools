@@ -1,12 +1,13 @@
 # Go To
 
-Press **Cmd+P** on Mac or **Alt+P** on Windows. The first agent waiting for you is already selected. Press **Enter** to go straight to its pane, even when several agents share a tab.
+Press **Cmd+P** on Mac or **Alt+P** on Windows. The first error or waiting request is already selected when present. Press **Enter** to go straight to its pane, even when several agents share a tab.
 
 ![Go To with a Codex approval prompt, a finished reply, working agents, other panes and Idle folded](images/go-to.webp)
 
 ## Choose where to go
 
-- **Needs you** puts the longest wait first. When the agent says why, the row shows Approval, Question or Sign in.
+- **Error** lists reported failures first.
+- **Waiting** puts the longest wait first. When the agent says why, the row shows Approval, Question or Sign in.
 - **Finished & unread** includes replies you haven't seen and agents you [marked unread](unread-agents.md). Newer replies come first. The time beside an agent is the age of its status. Marking it unread keeps that time.
 - **Working** lists agents still running.
 - **Tabs & terminals** includes shells and editor panes, even alongside agents.
@@ -14,7 +15,7 @@ Press **Cmd+P** on Mac or **Alt+P** on Windows. The first agent waiting for you 
 
 Use ↑ and ↓ to move, Enter or a click to open, and Esc to dismiss. A helper without its own pane opens in a peek. Looking through the list leaves unread marks alone.
 
-Type words in any order to search across spaces, machines, named tabs, pane names, agent titles and programs. For example, `atlas codex` finds Codex in Atlas. Matches include idle agents even when Idle is closed. A name you gave a pane comes first, then the agent's title, then a named tab. If none helps, the project takes the lead. Tab and pane numbers distinguish otherwise identical rows. You can search those labels too, such as `Pane 2`.
+Type words in any order to search across spaces, machines, named tabs, pane names, agent titles, programs and Codex roles. Search for `dev api` to find Dev in an API project. For example, `atlas codex` finds Codex in Atlas. Matches include idle agents even when Idle is closed. A name you gave a pane comes first, followed by a named tab and then the task title. Task titles remain searchable under manual names. If none helps, the project takes the lead. Tab and pane numbers distinguish otherwise identical rows. You can search those labels too, such as `Pane 2`.
 
 ## Preview
 
@@ -24,7 +25,7 @@ Go To keeps no message history and reads no transcript files. [Hide Names](hide-
 
 ## Jump without opening Go To
 
-With [Agents Sidebar](unread-agents.md) installed, **Cmd+Alt+P** on Mac or **Alt+Shift+P** on Windows steps through Needs you and Finished & unread. From another pane it starts at the top. When opening a reply clears its unread mark, the next jump continues down the list. It wraps at the end and skips working and idle agents.
+With [Agents Sidebar](unread-agents.md) installed, **Cmd+Alt+P** on Mac or **Alt+Shift+P** on Windows steps through Error, Waiting and Finished & unread. From another pane it starts at the top. When opening a reply clears its unread mark, the next jump continues down the list. It wraps at the end and skips working and idle agents.
 
 ## Install the shortcuts
 

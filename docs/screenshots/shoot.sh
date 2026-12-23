@@ -188,7 +188,7 @@ widget_grown() { h layout.resize '{"id":"usage-side","px":84}'; }
 
 # The sidebar, close: the folders open and folded, the agents before and after one is marked unread.
 s_sidebar() {
-  h layout.show '{"id":"sidebar"}'; h layout.hide '{"id":"panel"}'; zoom 2.5; widget_grown
+  h layout.show '{"id":"sidebar"}'; h layout.hide '{"id":"panel"}'; zoom 2.25; widget_grown
   req "$(folders_json)" 3
   req '[{"shared":["space.folders.styles",{"f1":{"color":"#2dd4bf","icon":"layers"},"f2":{"color":"#ffbe38"},"f3":{"icon":"stat-cpu","color":"#e879f9"}}]},{"shared":["space.icons",{"'"$S1"'":"terminal","'"$S3"'":"layers"}]}]' 3
   h layout.hide '{"id":"agents"}'; nap 1.5; draw 4; shot side-spaces
@@ -199,7 +199,7 @@ s_sidebar() {
   shot side-appearance
   h overlay.close
   req '[{"shared":["space.folders.styles",{}]},{"shared":["space.icons",{}]}]' 2
-  zoom 2.5
+  zoom 2.1
   h layout.show '{"id":"agents"}'; h layout.hide '{"id":"spaces"}'; nap 1.5; draw 4; shot side-agents-before
   # The mark is made while looking at the agent, and counts once you have left.
   h agent.focus "{\"terminal\":\"$(terminal_of nimbus-web 'theme header')\"}"; nap 1.5; draw 2
@@ -271,7 +271,8 @@ PY
 # The whole window, with its names shown and hidden.
 s_window() {
   zoom 1.3; h layout.show '{"id":"sidebar"}'; h layout.resize '{"id":"sidebar","px":290}'; h layout.show '{"id":"panel"}'
-  h layout.select '{"stack":"panel-body","child":"changes"}'; h layout.resize '{"id":"panel","px":430}'
+  # Keep the local checkout's commit subjects out of the overview.
+  h layout.select '{"stack":"panel-body","child":"files"}'; h layout.resize '{"id":"panel","px":340}'
   h pane.focus "{\"terminal\":\"$TERM1\"}"; draw 3
   open_file "$R/packages/git-panel/mods/git-panel/git.js" 145; nap 3; draw 4
   shot hero

@@ -6,11 +6,11 @@ See each space’s branch, agents and containers, open local project tools, and 
 
 *The sidebar: folders of spaces, with each space's branch, containers and agents, and the same folders folded to their counts. The names in the pictures are made up.*
 
-The accent-colored device icon marks the machine running the current space, even when its section is folded. The green dot shows which machines are connected. Hover over a shortened machine name to see the full label.
+Each machine has a card containing its readings, folders and spaces. Top-level folders and spaces line up with the machine title and stay in place when another machine connects. Match its icon color to the machine badge in [Agents](unread-agents.md). A stronger outline marks the current machine even when folded. In the narrow icon rail, the active machine uses the accent color. The green dot shows which machines are connected. Hover over a shortened machine name to see the full label. [Machine Stats](machine-stats.md) shows system details, memory usage and network activity under each device. Look for the remote response time beside the machine name. Hover over the speeds for network trends. Click the resource meters for processor details, swap, power and temperature.
 
 With multiple machines, click a machine header to show or hide its folders and spaces. A folder holds only spaces on that machine. Click its name or arrow to expand or collapse the group.
 
-- **Add a folder:** Click the folder with a plus beside **Spaces**, or right-click the header and choose **New folder**. The folder goes on the machine of the space shown. Right-click a machine's header for a folder on that machine. For a folder inside another, right-click that folder: **New subfolder…**.
+- **Add a folder:** Click the layers icon beside **Spaces**, or right-click the header and choose **New folder**. The folder goes on the machine of the space shown. Right-click a machine's header for a folder on that machine. For a folder inside another, right-click that folder: **New subfolder…**.
 - **Move a space:** drag it onto a folder to put it in, onto a row to place it before or after that row, or under the list to take it out of every folder. Or right-click it: Move to, Out of folder, New folder.
 - **Move a folder:** drag its header. Drop it on another folder's header to put it inside, or on that header's top edge to place it before. Or right-click it: **Move to** lists the folders it can go into, and **Top level** takes it out of every folder. A folder never goes into itself or a folder inside it.
 - **New space in a folder:** the `+` on a folder's header, shown while the pointer is on it, makes a space in that machine's home folder and files it there. The folder menu’s **New space here** uses the same action. Both file the specific space they create.
@@ -20,7 +20,7 @@ With multiple machines, click a machine header to show or hide its folders and s
 A space's row also says what runs in it:
 
 - Each space gets a color automatically. [Choose a color or icon](#colors-and-icons) from its right-click menu.
-- **Branch:** the repo and branch after the name, when they say something the name doesn't, with how far it is ahead and behind. The ± number counts changed files, including untracked files outside ignored paths, when the shell check succeeds. Hover the branch for details.
+- **Branch:** the repo and branch after the name, when they say something the name doesn't, with how far it is ahead and behind. The ± number counts changed files, including untracked files outside ignored paths, when the shell check succeeds. Narrow rows keep the counts or a branch icon. Hover over either for details.
 - **Agents.** The number on the space's avatar counts its agents. Its color shows the most urgent status, with a ring for idle. An idle agent [marked unread](unread-agents.md) counts as done. When a helper needs you, the warning shows on the space, the rail and any folded folder above it. A helper without a pane leaves the count unchanged.
 - **Containers.** The DDEV projects and Docker Compose stacks of the space’s project show as buttons at the row’s end, with a site icon for DDEV and a whale for Docker. Green means running. A Compose stack can be green after its required setup services finish successfully. Amber marks a partly running or unhealthy stack. Click a button to start or stop its stacks, or use the space menu for one stack at a time. A Compose-based dev container has its own button. Existing containers start with `start`, a stack that has never been started uses `up -d`, and stopping uses `stop`. Discovery uses `sh`, `find` and Unix-style paths, which limits native Windows support.
 
@@ -43,7 +43,9 @@ Choose **+ → Open Folder…** next to **Spaces** for the active machine, or us
 - **Local** opens the system folder picker.
 - **Remote** lists folders on that machine through Herdr Core. Click a folder to browse it, or type an absolute path, `~` or a path under `~/`. Press Enter or **Go** to browse. **Open Folder** opens the path in the field. **Show dot folders** reveals hidden directories.
 
-Opening an existing project selects its space on that machine. With Git state enabled, subfolders of one checkout share a project and separate worktrees have their own spaces. A new space starts its first terminal in the directory you chose.
+Editing the remote path clears the old listing until you browse the new path. You can type a new path while a slow request finishes.
+
+Opening an existing project selects its space on that machine. If the sidebar is still checking a possible match, wait a moment and try again. With Git state enabled, subfolders of one checkout share a project and separate worktrees have their own spaces. A new space starts its first terminal in the directory you chose.
 
 **New Space** keeps Herdr’s default behavior. **New Worktree…** and **Open Worktree…** use the active Git project when it belongs to the target machine. The **+** on a sidebar grouping folder still organizes spaces.
 
@@ -57,7 +59,9 @@ For a closed session choose **Resume Codex…**, select the profile you want, an
 
 These actions use the local Herdr program definitions for `codex-dev`, `codex-research` and `codex-writer`. Each installed role can use a wrapper or a direct command such as `codex --no-daemon -p dev`. Resume appends `resume` to that command. Remote spaces keep their own launch setup.
 
-The **+** menu lists installed agents on the current machine, with Dev, Research, Writer, Codex and Pi first when available. With the menu open, press the number beside a launcher to start it. Role icons match the Agents list and the active tab has a colored underline. A tab uses its manual name, reported task or role. Hover for the full title, role, state and folder. A spinner means working, a yellow dot asks for a reply, and a green dot marks a finished reply. An orange exclamation mark signals approval and a red one signals an explicit error.
+The **+** in the tab bar shows the target project and machine. Choose **Open Folder…** there to browse that machine or **Resume Codex…** to choose an installed local role and then a session. The same roles are available from the space menu.
+
+The **+** menu lists installed agents on the current machine, with Dev, Research, Writer, Codex and Pi first when available. With the menu open, press the number beside a launcher to start it. Role icons match the Agents list and the active tab has a colored underline. A tab uses its pane or tab name, task or role. An unnamed shell shows its directory. Tabs with identical titles show numbers. Hover for the full title, role, state and folder. A spinner means working, a yellow dot asks for a reply, and a green dot marks a finished reply. An orange exclamation mark signals approval and a red one signals an explicit error.
 
 ## Colors and icons
 

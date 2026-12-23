@@ -699,13 +699,17 @@ function moreKey(m) {
   if (!m) return "";
   const step = (v) => (v == null ? "" : Math.round((Math.min(100, Math.max(0, v)) / 100) * 14));
   const d = (v, unit = 0.1 * 2 ** 30) => (v == null ? "" : Math.round(v / unit));
+  // The card shows small swap usage in MB, including a distinct "<1 MB".
+  const swapMB = m.swapUsed / 2 ** 20;
+  const swap = m.swapUsed != null && swapMB < 1024
+    ? (swapMB > 0 && swapMB < 1 ? "<1" : Math.round(swapMB)) + "M" : d(m.swapUsed);
   const less = (a, b) => (a == null || b == null ? "" : d(a - b));
   const mhz = (v) => (v == null ? "" : v >= 1000 ? `${Math.round(v / 10)}0` : Math.round(v));
   return [
     m.cpuName, mhz(m.cpuMHz), (m.cores ?? []).map(step).join(","),
     (m.clusters ?? []).map((c) => `${c.label}${mhz(c.mhz)}:${c.cores.map(step).join(",")}`).join(" "),
     m.gpuName, mhz(m.gpuMHz), d(m.vramUsed), d(m.vramTotal), less(m.vramTotal, m.vramUsed), d(m.gpuMem),
-    d(m.ramUsed), d(m.ramTotal), less(m.ramTotal, m.ramUsed), d(m.swapUsed), d(m.swapTotal),
+    d(m.ramUsed), d(m.ramTotal), less(m.ramTotal, m.ramUsed), swap, d(m.swapTotal),
     d(m.diskTotal), d(m.diskFree), less(m.diskTotal, m.diskFree), m.diskKind, m.uptime == null ? "" : Math.floor(m.uptime / 3600),
     (m.disks ?? []).map((x) => `${x.mount}:${x.system ? 1 : 0}:${x.label ?? ""}:${x.kind ?? ""}:${d(x.total)}:${d(x.free)}:${less(x.total, x.free)}:${x.total > 0 ? Math.round((100 * (x.total - x.free)) / x.total) : ""}`).join(","),
   ].join("/");

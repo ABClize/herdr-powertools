@@ -218,6 +218,6 @@ In a Herdr 0.1.21 demo home on macOS, with all four switches off at launch, then
 
 ## Rainpond sidebar
 
-The sidebar in `glance.js` selects Codex’s weekly reading from `limitRows` and shows remaining quota with a reset countdown when a single row has enough space. Short windows remain available in the dashboard. A missing weekly sample must never turn a short reading into a weekly figure.
+The sidebar in `glance.js` selects Codex’s weekly reading from `limitRows` and shows remaining quota with a reset countdown when a single row has enough space. For one active Codex week, use the two-line height outside the rail. Show the local reset date and time from the same timestamp as the countdown. Keep the date in the tooltip when the row is too small, including at custom heights. Short windows remain available in the dashboard. A missing weekly sample must never turn a short reading into a weekly figure.
 
 Keep forecasts and hourly rates in the dashboard. On hover, replace the first logo with the refresh control in a fixed slot to keep labels in place. Reverse the progress and even-pace marker only at render time. The collector, risk levels and dashboard still use consumed percentages.

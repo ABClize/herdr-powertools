@@ -1,10 +1,10 @@
 import test from "node:test";
-import { failures, statusColor } from "./profile.js";
+import { failures, statusColor, reportedTask } from "./profile.js";
 import assert from "node:assert/strict";
 import { functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
 
 const source = (name) => new URL(name, import.meta.url);
-const rows = functionsFrom(source("./agent-row.js"), {}, ["tree", "kidStatus", "RANK"]);
+const rows = functionsFrom(source("./agent-row.js"), {}, ["tree", "kidStatus", "RANK", "machineColors"]);
 // Task lists (tasks.js) are tested in mark-agents-unread; here a stand-in says what each agent has.
 const taskLists = new Map();
 const started = [];
@@ -142,13 +142,13 @@ function sidebarForRows(letters = false, host = {}) {
   const elements = { h_flex: element, v_flex: element, div: element, svg: element };
   return view(source("./main.js"), {
     ...elements, ...functionsFrom(source("./marks.js"), elements, ["EMOJI", "folderMark", "spaceTile", "letterMark"]),
-    model: {}, statusColor, RANK: rows.RANK, names: { space: s => s }, shared: () => ({}),
+    machines: () => [], machineColors: rows.machineColors, model: {}, statusColor, RANK: rows.RANK, names: { space: s => s }, shared: () => ({}),
     lettersOn: () => letters, markFill: () => "#336699", ...host,
   });
 }
 
-test("the accent follows the active space through folded machine groups and the rail", () => {
-  const theme = { accent: "blue", muted: "grey", dim: "dim" };
+test("machine cards keep their colors as focus moves between folded groups and the rail", () => {
+  const theme = { accent: "blue", ansi4: "blue", ansi5: "violet", muted: "grey", dim: "dim" };
   const panel = sidebarForRows(false, {
     names: { hidden: () => false, machine: m => m && "Alias" },
     window: () => null, STATS_KEY: "stats", currentStats: () => null, statsSide: () => null,
@@ -159,19 +159,28 @@ test("the accent follows the active space through folded machine groups and the 
   });
   const spaces = [{ machine: null, active: true }, { machine: "remote", active: false }];
   const draw = (rail = false) => panel.grouped(theme, rail, spaces);
-  const { list: [local, remote], headers } = draw();
+  const { list: [localCard, remoteCard], headers } = draw();
+  assert.notEqual(localCard.props.bg, remoteCard.props.bg);
+  const local = localCard.children[0], remote = remoteCard.children[0];
   assert.equal(headers, 2);
   assert.equal(local.children[0].props.text_color, theme.accent);
-  assert.equal(remote.children[0].props.text_color, theme.muted);
+  assert.equal(remote.children[0].props.text_color, theme.ansi5);
   assert.equal(remote.children[1].children[0], "Alias");
   assert.equal(remote.children[1].props.tooltip, "Alias");
   assert.equal(remote.props.h, 34);
-  assert.equal(remote.props.mt, 4);
+  assert.equal(remoteCard.props.mt, 8);
+  panel.machines[0].keeps_running_after_logout = false;
+  const warned = draw().list[1].children[0];
+  assert.equal(warned.children[1].children[0], "Alias");
+  assert.equal(warned.children[2].props.id, "machine-logout-remote");
+  panel.machines[0].keeps_running_after_logout = true;
   spaces[0].active = false;
   spaces[1].active = true;
   const { list } = draw();
-  assert.equal(list[0].children[0].props.text_color, theme.muted);
-  assert.equal(list[1].children[0].props.text_color, theme.accent);
+  assert.equal(list[0].props.bg, localCard.props.bg);
+  assert.equal(list[1].props.bg, remoteCard.props.bg);
+  assert.notEqual(list[0].props.border_color, localCard.props.border_color);
+  assert.notEqual(list[1].props.border_color, remoteCard.props.border_color);
   const rail = draw(true).list[1].children[0];
   assert.equal(rail.props.h, 26);
   assert.equal(rail.children[0].children[0].props.text_color, theme.accent);
@@ -190,7 +199,7 @@ test("the local-only title uses the same style and only counts when stats are vi
   const draw = () => panel.grouped({ accent: "blue" }, false, [{ id: "a", active: true, machine: null }]);
   const { list, headers } = draw();
   assert.equal(headers, 1);
-  const [icon, title] = list[0].children;
+  const [icon, title] = list[0].children[0].children;
   assert.equal(icon.props.size, 18);
   assert.equal(icon.props.text_color, "blue");
   assert.equal(title.props.text_size, 14);
@@ -218,7 +227,7 @@ test("machine and folder clicks reveal the right depth and keep each fold indepe
     shown: new Set(["s", "a"]), activity: new Map(), stackMap: {},
     machines: [{ name: "remote", state: "connected" }], reconnecting: {}, folded: new Set(["remote"]),
   });
-  const draw = () => panel.grouped({}, false, [space, loose]).list;
+  const draw = () => panel.grouped({}, false, [space, loose]).list.map(row => row.children[0]);
   const cx = { notify() {} };
   const toggleFolder = () => {
     const row = draw()[1];
@@ -229,7 +238,10 @@ test("machine and folder clicks reveal the right depth and keep each fold indepe
   toggleFolder();
   const [machine, folder, child, sibling] = draw();
   assert.equal(child.props.id, "space-s");
-  assert.equal(folder.props.pl, machine.props.px + 14);
+  assert.equal(folder.props.pl, machine.props.px);
+  const icon = machine.children[0].props;
+  assert.equal(icon.size, folder.children[0].props.size);
+  assert.equal(machine.props.gap + (icon.mr ?? 0), folder.props.gap);
   assert.equal(sibling.props.pl, folder.props.pl);
   assert.equal(child.props.pl, folder.props.pl + 14);
   assert.equal(panel.activeAt, 2);
@@ -341,4 +353,52 @@ test("the sidebar reads tasks only while the agents are under their spaces", () 
   started.length = 0;
   new UnderSpaces().start({});
   assert.deepEqual(started, [under]);
+});
+
+test("Hide Names keeps saved reconnect errors out of the machine row and tooltip", () => {
+  const panel = sidebarForRows(false, {
+    names: { hidden: () => true, machine: m => m && "Alias", folderNames: () => new Map() },
+    window: () => null, STATS_KEY: "stats", currentStats: () => null, statsSide: () => null,
+  });
+  const machine = { name: "private-host", state: "unreachable" };
+  Object.assign(panel, {
+    arrange: () => [], section: () => [], shown: new Set(), activity: new Map(),
+    machines: [machine], folded: new Set([null, machine.name]),
+    reconnecting: { [machine.name]: { machine, error: "Cannot reach private-host" } },
+  });
+  const row = panel.grouped({}, false, []).list[1];
+  const visible = el => typeof el === "string" ? el : [el.props.tooltip, ...el.children.map(visible)].join(" ");
+  assert.match(visible(row), /Alias/);
+  assert.doesNotMatch(visible(row), /private-host/);
+});
+
+test("agent rows drop the project suffix even when the agent works in a subdirectory", () => {
+  const { labelsOf } = functionsFrom(source("agent-row.js"), { reportedTask }, ["labelsOf"]);
+  const a = agent("t1", "a", { tab: "tab", space_name: "project" });
+  const panes = [{ tab: a.tab, terminal: a.address, cwd: "/project/src", title: "⠹ Update docs | project" }];
+  const tab = { id: a.tab, name: "1" };
+  const label = () => labelsOf([a], panes, [{ tabs: [tab] }])(a).label;
+  assert.equal(label(), "Update docs");
+  Object.assign(tab, { named: true, name: "My work | project" });
+  assert.equal(label(), tab.name);
+});
+
+test("wrapped stats increase the sidebar height by the extra logical pixels at 2x zoom", () => {
+  const panel = sidebarForRows(false, {
+    settings: () => ({ zoom: 2 }), names: { hidden: () => false }, machines: () => [],
+    STATS_KEY: "stats", currentStats: () => ({ device: "Laptop", os: "mac" }),
+    statsRow: () => "metrics", networkRow: () => "traffic", statsSide: () => null,
+  });
+  Object.assign(panel, {
+    arrange: () => [], section: () => [{ el: "project", reveal: true }],
+    shown: new Set(["a"]), machines: [], reconnecting: {},
+  });
+  const draw = () => panel.grouped({}, false, [{ id: "a", machine: null }]);
+  const measure = height => {
+    for (const row of draw().list) row.children[0].props?.on_size_change?.({ height }, { notify() {} });
+    return draw().height;
+  };
+  const single = measure(102);
+  assert.equal(measure(158) - single, 28);
+  assert.equal(measure(102), single);
 });

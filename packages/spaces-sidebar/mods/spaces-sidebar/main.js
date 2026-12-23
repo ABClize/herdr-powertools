@@ -22,7 +22,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, props, home, nextCommand, notify, checking } from "herdr";
+import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, settings, props, home, nextCommand, notify, checking } from "herdr";
 import { networkRow } from "./telemetry.js";
 import * as model from "./model.js";
 import { needsGit, sh } from "./sh.js";
@@ -40,7 +40,7 @@ import { statsRow, statsSide, currentStats, STATS_KEY } from "./stats-row.js";
 import { UnderSpaces, under, agentSnapshot, agentOrder } from "./agents.js";
 import AgentMenu from "./agent-menu.js";
 import { marks } from "./unread.js";
-import { RANK } from "./agent-row.js";
+import { RANK, machineColors } from "./agent-row.js";
 import { statusColor } from "./profile.js";
 
 const MOD = "spaces-sidebar";
@@ -98,7 +98,9 @@ function spaceLocations(sp, ps) {
   }
   return { spaceByTab, locations };
 }
-const SPACE_HEIGHT = 30, MACHINE_HEIGHT = 34, MACHINE_GAP = 4;
+const SPACE_HEIGHT = 30, MACHINE_HEIGHT = 34, MACHINE_GAP = 8;
+const FOLDER_HEIGHT = 28, EMPTY_HEIGHT = 24, PLACEHOLDER_HEIGHT = 28;
+const HEAD_HEIGHT = 30, DROP_HEIGHT = 18, LIST_PADDING = 4;
 const rowHeight = ({ tree }) => (tree ? 28 : SPACE_HEIGHT);
 // A block can close several folders, innermost first. Align the drop line with the target.
 const folderInset = (at, id) => INDENT * (at.depth - at.closes.indexOf(id) - 1);
@@ -241,7 +243,7 @@ export default class Spaces extends View {
     const Other = p?.pickSpace ? FolderPicker : p?.appearance ? Appearance : p?.menu ? Menu : p?.naming ? Naming : p?.agentMenu ? AgentMenu : null;
     if (Other) {
       this.other = new Other();
-      this.other.init(cx);
+      this.other.init(cx, spaceLocations);
       return;
     }
     this.git = {}; // a place's key (spaceLocations) -> { name, branch, ahead, behind, repo, top, linked }, null: not a repo
@@ -602,7 +604,7 @@ export default class Spaces extends View {
         localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
         delete this.reconnecting[name];
       } catch (e) {
-        state.error = String(e.message ?? e);
+        state.error = connectionReason({ why: e.message ?? e });
         state.busy = false;
       }
       localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
@@ -972,8 +974,7 @@ export default class Spaces extends View {
   // With one machine, that is this computer's folders.
   // Returns [{ el, reveal }]: `reveal` marks what to bring into view for the active space.
   section(top, t, collapsed, only) {
-    // Only the multi-machine list has foldable machine parents. The rail stays centered.
-    const rootDepth = only !== undefined && !collapsed ? 1 : 0;
+    // The card groups a machine's rows. Only folders add a level.
     const mine = (n) => this.shown.has(n.r.w.id) && (only === undefined || (n.r.w.machine ?? null) === only);
     const out = [];
     // `closes`: the folders whose last row this block's last row is.
@@ -986,7 +987,7 @@ export default class Spaces extends View {
         const below = this.showAgents && !collapsed ? this.agentsUnder.rows(t, r.w.id, 8 + INDENT * depth + (r.tree ? WORKTREE_INSET : 0) + MARK_SIZE + MARK_GAP) : [];
         const ends = last && !below.length;
         const at = { node: n.r.w.id, kids: n.kids.map((k) => k.w.id), folder: f?.id ?? null, depth, first: j === 0, last: ends, closes: ends ? closes : [] };
-        out.push({ el: collapsed ? this.compact(r, t) : this.row(r, t, at), reveal: r.w.active });
+        out.push({ height: rowHeight(r), el: collapsed ? this.compact(r, t) : this.row(r, t, at), reveal: r.w.active });
         below.forEach((el, k) => {
           const end = last && k === below.length - 1;
           out.push({ el: this.underRow(el, r.w, { ...at, first: false, last: end, closes: end ? closes : [] }, t, `${r.w.id}-${k}`), reveal: false });
@@ -998,10 +999,10 @@ export default class Spaces extends View {
     const folder = (e, depth, closes) => {
       const members = e.members.filter(mine);
       const all = inside(e);
-      out.push({ el: this.folderRow(e.f, all, t, collapsed, depth), reveal: e.f.folded && all.some((w) => w.active) });
+      out.push({ height: FOLDER_HEIGHT, el: this.folderRow(e.f, all, t, collapsed, depth), reveal: e.f.folded && all.some((w) => w.active) });
       if (e.f.folded) return;
       if (!members.length && !e.subs.length) {
-        if (!collapsed) out.push({ el: this.emptyRow(e.f, t, depth), reveal: false });
+        if (!collapsed) out.push({ height: EMPTY_HEIGHT, el: this.emptyRow(e.f, t, depth), reveal: false });
         return;
       }
       const shut = [e.f.id, ...closes];
@@ -1010,10 +1011,10 @@ export default class Spaces extends View {
     };
     for (const e of top) {
       if (!e.f) {
-        if (mine(e)) block(e, null, rootDepth, []);
+        if (mine(e)) block(e, null, 0, []);
         continue;
       }
-      if (e.f.on === (only ?? null)) folder(e, rootDepth, []);
+      if (e.f.on === (only ?? null)) folder(e, 0, []);
     }
     return out;
   }
@@ -1036,30 +1037,52 @@ export default class Spaces extends View {
     this.activeAt = -1;
     let before = 0;
     const remote = [...new Set([...sp.filter(s => this.shown.has(s.id)).map(s => s.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const slots = machines();
+    const colorFor = machineColors(t, slots);
+    if (this.showAgents) this.agentsUnder.colorFor = colorFor;
     const loading = m => {
-      const layout = machines().find(k => k.name === m)?.layout;
+      const layout = slots.find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
         || sp.some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
-    const childPadding = collapsed ? 0 : 8 + (remote.length ? INDENT : 0);
-    const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none()
-      .pl(childPadding).pr(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
+    const rowPadding = collapsed ? 0 : 8;
+    const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(PLACEHOLDER_HEIGHT).flex_none()
+      .px(rowPadding).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     // Machine stats: a row under each machine header, from what the machine-stats package publishes.
     // None in the rail, with the Machine stats switch off, or before a machine's first read
     // (so without the package, nothing shows).
     const showStats = !collapsed && (shared("powertools.features") ?? layoutOptions()).machine_stats !== false;
     // Not an old sample (stats-row.js, currentStats).
     const sample = m => (showStats ? currentStats(shared(STATS_KEY), m) : null);
+    // Only telemetry and login instructions can wrap. Measure those after layout,
+    // keeping one scroll child per block and using logical pixels at every zoom.
+    let height = 0;
+    const sizes = this.sizes ??= new Map();
+    const measured = (key, row, estimate) => {
+      height += sizes.get(key) ?? estimate;
+      return row.id(key).on_size_change(({ height }, cx) => {
+        const px = Math.ceil(height / settings().zoom);
+        if (px > 0 && sizes.get(key) !== px) {
+          sizes.set(key, px);
+          cx.notify();
+        }
+      });
+    };
+    const rowsHeight = rows => rows.reduce((n, row) => n + (row.height ?? SPACE_HEIGHT), 0);
     const statsFor = m => {
       const s = sample(m);
       if (!s) return [];
       const id = m ?? "local";
-      const rows = [statsRow(s, t, { machine: m ?? null, id, namesHidden: names.hidden(), mod: MOD })];
-      if (s.os === "mac" || s.os === "linux") rows.push(networkRow(s, t, id, this.width < 232));
-      return rows;
+      const block = v_flex().flex_none().pt(1).pb(4)
+        .child(statsRow(s, t, { machine: m ?? null, id, namesHidden: names.hidden(), mod: MOD, sidebarWidth: this.width }));
+      const network = s.os === "mac" || s.os === "linux";
+      if (network) block.child(networkRow(s, t, id, this.width));
+      block.child(div().flex_none().h(1).mx(8).mt(4).bg(t.foreground + "17"));
+      // Include the gap before the first project in the measured scroll child.
+      return [measured("metrics-" + id, v_flex().flex_none().pb(4).child(block), network ? 94 : 75)];
     };
-    // A machine's power and temperature, at the right of its header line. Nothing when it tells neither.
-    const sideFor = m => statsSide(sample(m), t, { mod: MOD });
+    // The header shows local vitals and the remote round trip when available.
+    const sideFor = m => statsSide(sample(m), t, { mod: MOD, sidebarWidth: this.width });
     const localName = names.hidden() ? "Local" : sample(null)?.device || (window()?.platform === "macos" ? "Mac" : "Local");
     const deviceIcon = m => {
       const type = sample(m)?.device ?? "";
@@ -1067,28 +1090,47 @@ export default class Spaces extends View {
       if (/^Mac mini/.test(type)) return "mods/spaces-sidebar/desktop.svg";
       return "mods/workspace-chrome/" + (m ? "server" : "monitor") + ".svg";
     };
-    const activeMachine = sp.find(s => s.active)?.machine;
-    const header = () => h_flex().h(collapsed ? 26 : MACHINE_HEIGHT).flex_none().px(collapsed ? 0 : 8)
-      .gap(7).items_center().text_size(11).text_color(t.dim);
-    const machineIcon = (m, connected) => svg(deviceIcon(m)).size(collapsed ? 14 : 18).flex_none()
-      .text_color(!connected ? t.dim : m === activeMachine ? t.accent : t.muted);
+    const active = sp.find(s => s.active);
+    const activeMachine = active ? active.machine ?? null : undefined;
+    // Each row stays a direct scroll target. Join their edges without nesting the whole list.
+    const card = (m, items, connected = true) => {
+      if (collapsed) return items;
+      const color = connected ? colorFor(m) : t.muted;
+      const outline = color + (activeMachine === m ? "65" : "2b");
+      const bottom = items.length > 1 ? 3 : 0;
+      height += 2 + bottom; // top and bottom borders, plus room after the last row
+      return items.map((item, i) => v_flex().flex_none().bg(color + "0c").border_x_1().border_color(outline)
+        .when(i === 0, el => el.border_t_1().rounded_t(9).when(m != null, e => e.mt(MACHINE_GAP)))
+        .when(i === items.length - 1, el => el.border_b_1().rounded_b(9).pb(bottom))
+        .child(item));
+    };
+    const headerGap = 7;
+    const header = () => h_flex().h(collapsed ? 26 : MACHINE_HEIGHT).flex_none().px(rowPadding)
+      .gap(headerGap).items_center().text_size(11).text_color(t.dim);
+    const machineIcon = (m, connected) => svg(deviceIcon(m)).size(collapsed ? 14 : MARK_SIZE).flex_none()
+      .when(!collapsed, el => el.mr(MARK_GAP - headerGap))
+      .text_color(!connected ? t.dim : !collapsed ? colorFor(m) : m === activeMachine ? t.accent : t.muted);
     const machineTitle = label => div().flex_1().min_w(0).truncate().tooltip(label)
       .text_size(14).font_semibold().text_color(t.foreground).child(label);
     if (!remote.length) {
       const all = this.section(top, t, collapsed);
       // With only this computer there is no machine header: the row brings a label of its own, drawn as one.
       const row = statsFor(null);
-      const side = sideFor(null);
+      const side = this.width >= 216 ? sideFor(null) : null;
       const stats = row.length ? [header().id("machine-local-stats-label")
         .child(machineIcon(null, true)).child(machineTitle(localName))
         .when(Boolean(side), el => el.child(side)), ...row] : [];
       const headers = row.length ? 1 : 0;
-      if (loading(null) && !all.length) return { list: [...stats, loadingRow(null)], headers };
+      height += headers * MACHINE_HEIGHT + rowsHeight(all);
+      const pending = !all.length && loading(null);
+      if (pending) height += PLACEHOLDER_HEIGHT;
       const at = all.findIndex(p => p.reveal);
       this.activeAt = at >= 0 ? at + stats.length : -1;
-      return { list: [...stats, ...all.map(p => p.el)], headers };
+      const items = [...stats, ...(pending ? [loadingRow(null)] : all.map(p => p.el))];
+      return { list: headers ? card(null, items) : items, headers, height };
     }
     const machineNames = [null, ...remote];
+    height += machineNames.length * MACHINE_HEIGHT + remote.length * MACHINE_GAP;
     const statuses = new Map();
     for (const space of sp) {
       const id = space.machine ?? null;
@@ -1099,6 +1141,8 @@ export default class Spaces extends View {
     const list = machineNames.flatMap((m) => {
       const mine = this.section(top, t, collapsed, m);
       const repair = this.reconnecting[m];
+      // Older reconnect records may contain a raw SSH error.
+      const repairError = repair?.error && (names.hidden() ? "Connection failed" : repair.error);
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
@@ -1110,12 +1154,13 @@ export default class Spaces extends View {
       const icon = machineIcon(m, connected);
       const alert = (folded || collapsed) && statuses.get(m);
       const sampleNow = sample(m);
-      const hot = sampleNow && (sampleNow.error || sampleNow.disk >= 95 || sampleNow.ram >= 90 || sampleNow.cpu >= 90);
+      const hot = sampleNow && (sampleNow.error || sampleNow.pressure === "Warning" || sampleNow.pressure === "Critical" || sampleNow.disk >= 95 || sampleNow.ram >= 90 || sampleNow.cpu >= 90);
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(alert ? tone(t, alert) : connected ? t.ansi2 : t.dim);
       // The same test as the stats row's, below: no figures beside a login note or a rebuilt machine.
-      const side = !collapsed && !folded && connected && !rebuilt && !login ? sideFor(m) : null;
+      // Give the name priority. The stats card keeps power and temperature at any width.
+      const minWidth = sampleNow?.responseMs && !sampleNow.error ? 216 : 252;
+      const side = !collapsed && !folded && connected && !rebuilt && !login && this.width >= minWidth ? sideFor(m) : null;
       const head = header().id(`machine-${m ?? "local"}`).on_mouse_down("right", () => this.menu("root", { machine: m }))
-        .when(!collapsed && m !== null, el => el.mt(MACHINE_GAP))
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${shownM} needs a login: run ${shownLogin}. Click for Copy.` : m ? `${shownM} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
@@ -1124,36 +1169,38 @@ export default class Spaces extends View {
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
           cx.notify();
         })
+        .when(!collapsed, el => el.child(icon).child(machineTitle(shownM ?? localName)))
         .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
-        .when(!collapsed, el => el.child(icon))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m || alert), el => el.child(badge))))
-        .when(!collapsed, el => el.child(machineTitle(shownM ?? localName))
+        .when(!collapsed, el => el
           .when(Boolean(alert), el => el.child(div().text_color(tone(t, alert)).child(alert === "error" ? "Error" : alert === "blocked" ? "Waiting" : "Unread")))
           .when(Boolean(folded && hot && connected), el => el.child(div().text_color(t.blocked).child("⚠")))
-          .when(connected && !folded && this.width >= 246, el => el.child(div().text_color(t.dim).text_size(10).child(m ? "Remote" : "Local")))
           .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
-            .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
+            .child(div().max_w(140).truncate().child(repairError || "rebuilt ·"))
             .child(div().id(`machine-connect-${m}`).text_color(repair?.error ? t.blocked : t.muted)
               .hover(s => s.text_color(t.foreground))
-              .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
+              .tooltip(repairError || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(Boolean(side), el => el.child(side))
-          .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); this.createMenu(m); }).child("+")))
+          .when(connected, el => el.child(h_flex().id(`machine-add-${m ?? "local"}`).flex_none().size(22).items_center().justify_center()
+            .rounded(5).text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground))
+            .tooltip(`Open a folder or create a space on ${shownM ?? localName}`)
+            .on_click((_e, cx) => { cx.stop_propagation(); this.createMenu(m); })
+            .child(svg("mods/workspace-chrome/plus.svg").size(14))))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
-      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().pl(childPadding).pr(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
+      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(PLACEHOLDER_HEIGHT).flex_none().px(rowPadding).gap(MARK_GAP).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => this.createMenu(m))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${shownM ?? "this computer"}`)
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
-        .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));
-      if (!collapsed && rebuilt) { before += 1; return [head]; }
+        .when(!collapsed, el => el.child(markSlot().child(svg("mods/workspace-chrome/plus.svg").size(12))).child("New space there"));
+      if (!collapsed && rebuilt) { before += 1; return card(m, [head], false); }
       const cell = collapsed ? railCell : (el) => el;
       const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
         .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
@@ -1164,19 +1211,20 @@ export default class Spaces extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
       const stats = !folded && connected && !rebuilt && !login ? statsFor(m) : [];
+      if (guidance.length) measured("guidance-" + m, guidance[0], 46);
+      if (!folded) height += mine.length ? rowsHeight(mine) : PLACEHOLDER_HEIGHT;
       const items = [cell(head), ...guidance, ...stats, ...(folded ? [] : mine.length ? mine.map(p => p.el) : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = folded ? -1 : mine.findIndex(p => p.reveal);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + stats.length + first;
       before += items.length;
-      return items;
+      return card(m, items, connected);
     });
-    return { list, headers: machineNames.length };
+    return { list, headers: machineNames.length, height };
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
   // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one. When the row is full, it
-  // and the name both start from their text's width and give way in proportion.
+  // and narrow rows keep the counts or a branch icon to leave room for the name.
   // Its tooltip (as sheet-side's) says it all: the repo, the branch and how far ahead and behind.
   gitTail(g, tree, name, t, id, compact = false) {
     const raw = g.branch ?? "detached";
@@ -1209,7 +1257,8 @@ export default class Spaces extends View {
         .gap(5)
         .items_center()
         .tooltip(full)
-        .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+        .when(Boolean(where) && !compact, (el) => el.child(div().min_w(0).truncate().child(where)))
+        .when(compact && !counts && !changed, el => el.child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none()))
         .when(Boolean(changed), el => el.child(div().flex_none().text_color(t.ansi3).child(`±${g.changes}`)))
         .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
         .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)))));
@@ -1312,7 +1361,7 @@ export default class Spaces extends View {
       .relative()
       .id(`folder-${f.id}`)
       .cursor_pointer()
-      .h(28)
+      .h(FOLDER_HEIGHT)
       .flex_none()
       .pl(8 + indent)
       .pr(8)
@@ -1378,7 +1427,7 @@ export default class Spaces extends View {
     return h_flex()
       .relative()
       .id(`folder-empty-${f.id}`)
-      .h(24)
+      .h(EMPTY_HEIGHT)
       .flex_none()
       .pl(8 + INDENT * (depth + 1) + MARK_SIZE + MARK_GAP)
       .pr(8)
@@ -1406,7 +1455,7 @@ export default class Spaces extends View {
       .relative()
       .id("spaces-tail")
       .flex_1()
-      .min_h(18)
+      .min_h(DROP_HEIGHT)
       .when(this.over?.on === "end", (el) => el.child(this.line(t, "top", 0)))
       .on_mouse_move((_e, cx) => {
         const d = this.drag;
@@ -1432,7 +1481,7 @@ export default class Spaces extends View {
     const canFold = this.showAgents && this.agentsUnder.count(w.id) > 0;
     const foldSlot = canFold || (this.showAgents && own.length > 0);
     // Leave the fold and container buttons reachable when the branch and name compete for room.
-    const compact = foldSlot && this.width - inset < 230;
+    const compact = this.width - inset < (foldSlot || own.length ? 230 : 200);
     const urgent = this.statusOf(w);
     const label = names.space(w.name); // hide names
     // With dots, a leading emoji is the mark and leaves the name (as sheet-side).
@@ -1447,7 +1496,7 @@ export default class Spaces extends View {
       .flex_none()
       .justify_center()
       .rounded(7)
-      .when(on, (el) => el.bg(t.selected))
+      .when(on, el => el.bg(t.accent + "20"))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .when(Boolean(o) && d?.kind === "space" && d.id === at.node, (el) => el.opacity(0.5))
       .when(aimed && o.pos === "before" && at.first, (el) => el.child(this.line(t, "top", inset)))
@@ -1476,7 +1525,8 @@ export default class Spaces extends View {
             .child(icon ? spaceTile(icon, fill) : letterMark(label, fill))
             .when(sessions > 0, el => el.child(this.sessionBadge(sessions, urgent, on, t)))))
           .when(!tree && !letters && !icon, el => el.child(this.dotMark(emoji, fill, sessions > 0 ? this.sessionBadge(sessions, urgent, on, t, "dot") : null)))
-          .child(div().flex_initial().min_w(compact ? 32 : SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(text))
+          .child(div().flex_initial().min_w(compact ? 32 : SIDE_MIN).truncate().tooltip(label)
+            .when(on, el => el.font_medium()).text_color(on ? t.foreground : t.muted).child(text))
           .child(g ? this.gitTail(g, tree, w.name, t, w.id, compact) : div().flex_1())
           // A dev container's stacks have a button of their own, after the project's.
           .when(own.some((s) => !s.dev), el => el.child(this.stackButton(w, own.filter((s) => !s.dev), t, "stack")))
@@ -1689,7 +1739,7 @@ export default class Spaces extends View {
   // A heading button, as sheet-side draws them.
   button(t, id, glyph, label, action) {
     return h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(7)
-      .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip(label)
+      .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip(label).accessibility_label(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action)
       .child(svg(`mods/workspace-chrome/${glyph}.svg`).size(15).flex_none());
   }
@@ -1699,7 +1749,7 @@ export default class Spaces extends View {
   }
 
   render(cx) {
-    if (this.other) return this.other.render();
+    if (this.other) return this.other.render(cx);
     // The tasks begun here first wait `cx.sleep(0)`: out of the draw, and still this sidebar. Not
     // `await null`: that continuation waits in the job queue every mod shares and can run under
     // another mod, which would then own what it makes (a localStorage write, a task).
@@ -1758,20 +1808,21 @@ export default class Spaces extends View {
         this.agentsUnder.wake(cx);
       }
     }
-    const { list, headers } = this.grouped(t, collapsed, sp);
+    const { list, height } = this.grouped(t, collapsed, sp);
     // Only manage our split until the user drags it. Keep the agents list flexible.
     if (!checking() && !collapsed && !this.showAgents && shared("layout") === "herdr-powertools") {
       const current = find(layout(), "spaces")?.size;
       const auto = localStorage.getItem("spaces.autoHeight");
-      const headerHeight = headers * MACHINE_HEIGHT + Math.max(0, headers - 1) * MACHINE_GAP;
-      const px = Math.max(106, Math.min(464, 48 + (list.length - headers) * SPACE_HEIGHT + headerHeight));
+      const px = Math.max(106, Math.min(464, HEAD_HEIGHT + 1 + height + DROP_HEIGHT + LIST_PADDING));
       if (current && (current.weight === 1 || String(current.px) === auto) && current.px !== px && this.sizing !== px) {
         this.sizing = px;
         cx.spawn(async cx => {
           await cx.sleep(0);
           if (this.sizing !== px) return;
           this.sizing = null;
-          if (shared("layout") !== "herdr-powertools" || under()) return;
+          if (shared("layout") !== "herdr-powertools" || under() || sidebarWidth() < 160) return;
+          const size = find(layout(), "spaces")?.size;
+          if (size?.weight !== 1 && String(size?.px) !== auto) return;
           run("layout.resize", { id: "spaces", px });
           localStorage.setItem("spaces.autoHeight", String(px));
         });
@@ -1787,14 +1838,14 @@ export default class Spaces extends View {
     }
     // Folder groups and opening a project directory are separate actions.
     return v_flex().size_full().min_h(0).text_size(13)
-      .child(h_flex().id("spaces-head").h(30).flex_none().mt(1).mx(collapsed ? 0 : 8).px(collapsed ? 0 : 8).items_center().justify_between()
-        .text_size(11.5).font_medium().text_color(t.dim)
+      .child(h_flex().id("spaces-head").h(HEAD_HEIGHT).flex_none().mt(1).mx(collapsed ? 0 : 8).px(collapsed ? 0 : 8).items_center().justify_between()
+        .text_size(12).font_semibold().text_color(t.muted)
         .on_mouse_down("right", () => this.menu("root"))
         .when(collapsed, el => el.justify_center())
         .when(!collapsed, el => el.child(div().flex_1().child("Spaces"))
-          .child(this.button(t, "folder-new", "folder-plus", "New folder", () => this.command("new-folder"))))
-        .child(this.button(t, "space-new", "plus", "New space", () => this.createMenu(here()))))
-      .child(v_flex().id("spaces-list").flex_1().min_h(0).px(collapsed ? 0 : 8).pb(4).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
+          .child(this.button(t, "folder-new", "layers", "New sidebar folder to group spaces", () => this.command("new-folder"))))
+        .child(this.button(t, "space-new", "plus", "Open a folder or create a space", () => this.createMenu(here()))))
+      .child(v_flex().id("spaces-list").flex_1().min_h(0).px(collapsed ? 0 : 8).pb(LIST_PADDING).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         // A drag ends where the button goes up, or when the pointer leaves the list: a release

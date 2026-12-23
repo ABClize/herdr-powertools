@@ -10,7 +10,7 @@ import { props, notify, layoutOptions, terminals, agents, focused, theme, run, w
 import { importFeatures, followBlocks } from "./feature-blocks.js";
 import { byAttention, nextAttention, agentAction } from "./attention.js";
 import { formatShortcut } from "./shortcut.js";
-import { roleFor, roleStyle, activityKind, statusColor } from "./profile.js";
+import { roleFor, roleStyle, statusColor } from "./profile.js";
 import * as alias from "./alias.js";
 
 // names: the Herdr app's own process (its id and when it started), read through the parent of a
@@ -63,19 +63,13 @@ export default class WorkspaceStatus extends View {
     const projects = new Map(core.filter(a => a.space_name).map(a => [a.space, a.space_name]));
     return byAttention(core, all, shared("agents.unread") ?? {}).map(a => {
       const term = live.get(a.address);
-      const group = activityKind(a.status, term);
-      return { ...a, term, group, space_name: a.space_name || projects.get(a.space) };
+      return { ...a, term, space_name: a.space_name || projects.get(a.space) };
     });
   }
 
   jump(status) {
     // Re-read at click time: a waiting task may have finished since the last frame.
-    const group = this.attention().filter(a => a.group === status);
-    if (!group.length) return;
-    const here = focused()?.terminal;
-    const target = status === "done"
-      ? nextAttention(group, here, this.doneCycle)
-      : group[(group.findIndex(a => a.address === here) + 1) % group.length];
+    const target = nextAttention(this.attention(), focused()?.terminal, this.doneCycle, status);
     if (target) run(...agentAction(target));
   }
 
@@ -99,11 +93,14 @@ export default class WorkspaceStatus extends View {
 
   badge(t, status, text, group, hidden) {
     const color = statusColor(t, status);
-    return h_flex().id(`status-${status}`).h(22).px(6).gap(6).items_center().rounded(5)
+    const urgent = status === "error" || status === "blocked";
+    return h_flex().id(`status-${status}`).h(22).px(6).gap(5).items_center().rounded(5)
+      .when(urgent, el => el.bg(color + "1c").text_color(t.foreground))
       .min_w(0).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
       .tooltip(this.preview(t, text, group, hidden)).on_click(() => this.jump(status))
       .child(div().size(7).rounded_full().flex_none().bg(color))
-      .child(div().min_w(0).truncate().child(`${group.length} ${text}`));
+      .child(div().flex_none().font_semibold().text_color(t.foreground).child(String(group.length)))
+      .child(div().min_w(0).truncate().child(text));
   }
 
   render(cx) {

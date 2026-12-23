@@ -19,7 +19,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { layoutOptions, readTextFile, exec, home, theme, settings, layout, run, checking, shared, setShared, window as app } from "herdr";
-import { fromCache, codexLast, codexPick, sampledCodexWeek, widgetRows, limitRows, levelColor, dur } from "./limits.js";
+import { fromCache, codexLast, codexPick, sampledCodexWeek, widgetRows, limitRows, levelColor, dur, clock } from "./limits.js";
+import { MONTHS } from "./reduce.js";
 import { agentIcon } from "./usage-icon.js";
 import { QUOTA_AGENTS, quotaAgentsOn } from "./usage-agents.js";
 import { quotaPrefs, beginCheck, beginCodexCheck, POLL_SOURCES, settingsSources, mergeAgy, codexFiveHour } from "./subscriptions.js";
@@ -30,6 +31,10 @@ import { sh } from "./sh.js";
 // The dashboard and collector keep consumed percentages. Only the Codex weekly
 // sidebar row counts down, including its elapsed-time marker.
 const balance = x => x.agent === "codex" && x.weekly && !x.reset;
+const resetDate = ms => {
+  const date = new Date(ms);
+  return `${MONTHS[date.getMonth()]} ${date.getDate()} · ${clock(ms)}`;
+};
 const percent = (x, n) => Math.max(0, Math.min(100, balance(x) ? 100 - n : n));
 const quotaLabel = x => balance(x) ? `${percent(x, x.pct)}% left` : `${x.pct}%`;
 const usageOn = () => (shared("powertools.features") ?? layoutOptions()).agent_usage !== false;
@@ -492,17 +497,20 @@ export default class Glance {
   render(cx) {
     if (!this.follow(cx)) return div().size_0();
     const rows = this.shown ?? [];
-    if (this.rowCount !== rows.length && !checking()) {
-      this.rowCount = rows.length;
-      cx.spawn(async (cx) => { await cx.sleep(0); if (usageOn()) this.fitBlock(this.rowCount); });
-    }
     const t = theme(), width = sidebarWidth();
     const rail = width < 160;
+    // Use the existing two-line height for a single expanded Codex week.
+    const dated = !rail && rows.length === 1 && balance(rows[0]) && rows[0].resets > Date.now();
+    const lines = dated ? 2 : rows.length;
+    if (this.rowCount !== lines && !checking()) {
+      this.rowCount = lines;
+      cx.spawn(async (cx) => { await cx.sleep(0); if (usageOn()) this.fitBlock(this.rowCount); });
+    }
     return rail
       ? v_flex().id("usage-narrow").size_full().items_center().pb(2)
         .on_hover((over, cx) => this.setHovered(over, cx)).child(this.rail(t, rows))
         .child(this.hovered || this.refreshing ? this.refreshButton(t) : div().size(18).flex_none())
-      : this.side(t, rows, width);
+      : this.side(t, rows, width, dated && (find(layout(), SIDE_ID)?.size?.px ?? SIDE_H2) >= SIDE_H2);
   }
 
   setHovered(over, cx) {
@@ -534,7 +542,8 @@ export default class Glance {
   tip(x) {
     if (x.reset) return `${x.label} · Awaiting reading since the reset`;
     const reading = balance(x) ? quotaLabel(x) : `${x.pct}% used`;
-    const reset = x.resets > Date.now() ? ` · Reset in ${dur(x.resets - Date.now())}` : "";
+    const now = Date.now();
+    const reset = x.resets > now ? ` · Reset in ${dur(x.resets - now)}${balance(x) ? " · " + resetDate(x.resets) : ""}` : "";
     const source = x.source && !x.label.split(" · ").includes(x.source) ? ` · ${x.source}` : "";
     const age = x.at ? ` · read ${dur(Math.max(0, Date.now() - x.at))} ago` : "";
     return `${x.label}${x.weekly ? " week" : x.month ? " month" : ""} · ${reading}${reset}${source}${age}`;
@@ -544,7 +553,7 @@ export default class Glance {
     return rows.length > MAX_ROWS || (find(layout(), SIDE_ID)?.size?.px ?? Infinity) < heightFor(rows.length);
   }
 
-  side(t, rows, width) {
+  side(t, rows, width, dated) {
     const el = v_flex().id("usage-side").size_full().px(16).justify_center().gap(4).cursor_pointer()
       .on_hover((over, cx) => this.setHovered(over, cx))
       .hover((st) => st.bg(t.hover)).on_click(() => this.open());
@@ -560,16 +569,21 @@ export default class Glance {
     const preview = (row, x) => row.id(`usage-row-${x.agent}`).tooltip(this.tip(x));
     if (rows.length === 1) {
       const x = rows[0];
-      const showReset = x.agent === "codex" && x.weekly && x.resets > Date.now() && width >= 244;
-      const label = x.weekly ? `${x.label} week` : x.month ? `${x.label} month` : x.label;
+      const now = Date.now();
+      const showReset = balance(x) && x.resets > now && !dated && width >= 244;
+      const compact = balance(x) && width < (showReset ? 290 : 204);
+      const label = x.weekly && !compact ? `${x.label} week` : x.month ? `${x.label} month` : x.label;
       const row = preview(v_flex().gap(4), x);
       row.child(h_flex().gap(5).items_center()
         .child(icon(x))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(x.old ? t.dim : t.muted).child(showReset && width < 290 ? x.label : label))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(x.old ? t.dim : t.muted).child(label))
         .when(showReset, d => d.child(div().flex_none().text_color(t.muted).text_size(10.5)
-          .child(`Reset in ${dur(x.resets - Date.now())}`)))
+          .child(`Reset in ${dur(x.resets - now)}`)))
         .when(!x.reset, (d) => d.child(div().font_family(mono).text_size(13).font_semibold().text_color(x.old ? t.dim : t.foreground).child(quotaLabel(x)))));
       if (!x.reset) row.child(this.track(t, x, 4, 8));
+      if (dated) row.child(h_flex().items_center().justify_between().text_size(11).text_color(t.muted)
+        .child(`Resets ${resetDate(x.resets)}`)
+        .when(width >= 214, line => line.child(`in ${dur(x.resets - now)}`)));
       el.child(row);
     } else {
       el.gap(2);

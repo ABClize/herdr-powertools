@@ -1,8 +1,10 @@
 import * as alias from "./alias.js";
+import { reportedTask, roleFor, roleNames } from "./profile.js";
 import { agentAction, byAttention } from "./attention.js";
 
 const groups = {
-  blocked: "Needs you",
+  error: "Error",
+  blocked: "Waiting",
   done: "Finished & unread",
   working: "Working",
   other: "Tabs & terminals",
@@ -20,32 +22,25 @@ export function age(since, now) {
   return Math.floor(mins / 1440) + "d";
 }
 
-// Strip status marks but keep punctuation belonging to the actual subject.
-function subject(a) {
-  const title = (a.report?.title || a.title || "").replace(/^(?:\[ [!.] \] |[✳✻✶✢✦⏳✋⠁-⣿️\s]+(?:- )?)+/u, "").trim();
-  if (/^(?:[~/]|[a-z]:\\|\d+$)/i.test(title) || title.includes("@") ||
-      [a.address, a.program?.name, a.program?.key].some(x => x && x.toLowerCase() === title.toLowerCase())) return "";
-  return title;
-}
-
-function destination(space, tab, item, agent, hidden) {
+function destination(space, tab, item, agent, hidden, term, cwd, saved) {
   const program = item.program;
   const app = program?.name || item.mod || (agent ? "Agent" : "Terminal");
   const named = tab.named ? tab.name : "";
-  const live = agent ? subject(item) : "";
+  const role = agent && roleNames[roleFor(item, term)];
+  const live = agent ? reportedTask(item, term, space.name, cwd, saved) : "";
   const name = agent ? item.pane_name : item.name;
-  const title = name || live || named;
+  const title = name || (item.helper ? live : named) || live;
   const project = hidden ? alias.project(space.name) : space.name;
   const show = text => hidden ? alias.label(text, app) : text;
   // An unnamed shell or a title like "Codex" needs the space up front.
   const primary = !title || title === app ? project : show(title);
   const details = primary === project ? [] : [project];
   if (named && named.toLowerCase() !== title.toLowerCase() && named !== app) details.push(show(named));
-  details.push(app);
+  details.push(role || app);
   if (item.helper) details.push("Helper");
   if (space.machine) details.push(hidden ? alias.machine(space.machine) : space.machine);
 
-  const status = agent ? item.status : "other";
+  const status = agent ? item.group : "other";
   const pane = !agent && item.pane;
   return {
     id: agent ? "agent-" + item.address : pane ? "pane-" + pane : "tab-" + tab.id,
@@ -53,11 +48,11 @@ function destination(space, tab, item, agent, hidden) {
     tag: item.unread ? "Unread" : status === "blocked" ? reasons[item.report?.kind] : "",
     since: item.since, agent: agent ? item : null,
     action: agent ? agentAction(item) : pane ? ["pane.focus", { pane }] : ["tab.select", { id: tab.id }],
-    search: [space.name, space.machine, named, name, live, app, item.mod, item.title, item.app, item.branch].join(" "),
+    search: [space.name, space.machine, named, name, live, role || "", app, item.mod, item.title, item.app, item.branch].join(" "),
   };
 }
 
-export function rows({ spaces, panes, agents, terminals, marks, hidden, query, expanded }) {
+export function rows({ spaces, panes, agents, terminals, marks, hidden, query, expanded, saved }) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const tabs = new Map();
   for (const space of spaces) {
@@ -65,6 +60,8 @@ export function rows({ spaces, panes, agents, terminals, marks, hidden, query, e
   }
   const buckets = new Map(Object.keys(groups).map(k => [k, []]));
   const targets = [];
+  const byAddress = new Map(terminals.map(t => [t.address, t]));
+  const folders = new Map(panes.map(p => [p.pane, p.cwd]));
   const positions = new Map(), sizes = new Map();
   for (const p of panes) {
     const n = (sizes.get(p.tab) || 0) + 1;
@@ -75,7 +72,7 @@ export function rows({ spaces, panes, agents, terminals, marks, hidden, query, e
     const target = tabs.get(item.tab);
     if (!target) return;
     target.occupied = true;
-    const row = destination(target.space, target.tab, item, agent, hidden);
+    const row = destination(target.space, target.tab, item, agent, hidden, byAddress.get(item.address), folders.get(item.pane), saved);
     const position = positions.get(item.pane);
     const where = ["Tab " + target.tab.index];
     if (item.helper) where.push("Helper " + item.address.split("/").pop());

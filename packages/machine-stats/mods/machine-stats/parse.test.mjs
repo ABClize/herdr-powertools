@@ -349,6 +349,11 @@ test("shownKey has every figure the card draws: a disk's percentage, what is fre
   assert.equal(Math.round(1.26 * 10), Math.round(1.34 * 10));
   assert.notEqual(key(ram(1.26)), key(ram(1.34)));
   assert.equal(key(ram(1.26)), key(ram(1.27)));
+  // The card reports swap usage under one GB in MB.
+  const swap = mb => key({ swapTotal: GiB, swapUsed: mb * 2 ** 20 });
+  assert.notEqual(swap(71), swap(72));
+  assert.notEqual(swap(0), swap(0.2));
+  assert.equal(swap(71), swap(71.1));
   // The card draws the message of a failed read.
   assert.notEqual(key({}, { error: "typeperf exited 1" }), key({}, { error: "timed out" }));
   assert.equal(key({}, { error: "timed out" }), key({}, { error: "timed out" }));

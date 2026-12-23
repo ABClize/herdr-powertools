@@ -61,7 +61,7 @@ function savedPanels() {
 const EDITOR_WIDTH = 71;
 const TOOL_ICON_WIDTH = 28;
 const TOOLBAR_LABELS = "tabs-names.toolbarLabels";
-const EDITOR_GAP = 4;
+const EDITOR_GAP = 12;
 // names: how far (px at zoom 1) the pointer moves with a tab held before it is a drag, so a plain
 // click draws nothing new; and how a dragged tab and the place it would land look.
 const DRAG_FROM = 4;
@@ -333,7 +333,7 @@ export default class Tabs extends View {
     const allPanes = panes();
     const hidden = shared("names.hidden") === true; // names:
     const space = spaces().find(s => s.active);
-    const describe = tabInfo(allPanes, terminals(), space, hidden, home(), t);
+    const describe = tabInfo(allPanes, terminals(), space, hidden, home(), t, shared("agents.taskTitles"));
     const tabs = (space?.tabs ?? []).filter(tab => this.menu.ids.includes(tab.id));
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
     return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
@@ -357,7 +357,7 @@ export default class Tabs extends View {
           .on_click(() => pick(tab))
           .tooltip(info.tip)
           .child(div().size(15).flex_none().when(Boolean(pic), el => el.child(pic)))
-          .child(div().flex_1().min_w(0).truncate().child(info.name))
+          .child(div().flex_1().min_w(0).truncate().text_ellipsis_middle().child(info.name))
           .when(Boolean(info.state.mark), el => el.child(badge(info.state)));
       }));
   }
@@ -403,8 +403,11 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
-    const panelWidths = buttons.reduce((sum, button) => sum + button.width, editor ? EDITOR_WIDTH + EDITOR_GAP : 0);
-    const iconWidths = buttons.length * TOOL_ICON_WIDTH + (editor ? TOOL_ICON_WIDTH + EDITOR_GAP : 0);
+    const iconCount = buttons.length + Number(editor);
+    const iconWidth = tabRoom >= 320 + iconCount * 34 + EDITOR_GAP ? 34 : TOOL_ICON_WIDTH;
+    const editorGap = editor && buttons.length ? (iconWidth === TOOL_ICON_WIDTH ? 4 : EDITOR_GAP) : 0;
+    const panelWidths = buttons.reduce((sum, button) => sum + button.width, editor ? EDITOR_WIDTH + editorGap : 0);
+    const iconWidths = iconCount * iconWidth + editorGap;
     const panelLabels = shared(TOOLBAR_LABELS) === true && tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
@@ -426,9 +429,9 @@ export default class Tabs extends View {
     const dragged = moving ? this.drag.id : null;
     const landing = moving ? this.drag.gap : null;
     const marker = () => div().absolute().top(6).w(2).h(TAB_HEIGHT - 12).rounded(1).bg(t.accent);
-    const describe = tabInfo(allPanes, terminals(), space, hidden, home(), t);
+    const describe = tabInfo(allPanes, terminals(), space, hidden, home(), t, shared("agents.taskTitles"));
     // Compress text before pushing tabs into overflow. Keep the glyph and alert visible.
-    const titleWidth = Math.min(170, Math.max(42, Math.floor(tabWidth / Math.max(1, shown.length)) - 72));
+    const titleWidth = Math.min(320, Math.max(42, Math.floor(tabWidth / Math.max(1, shown.length)) - 72));
     const item = (c, i) => {
       const info = describe(c);
       const { name, role, state } = info;
@@ -457,7 +460,7 @@ export default class Tabs extends View {
         .when(c.active, el => el.child(div().absolute().bottom(0).left(6).right(6).h(2).rounded(1)
           .bg(role?.color ?? (info.program?.shell ? t.muted : t.accent))))
         .when(Boolean(pic), el => el.child(pic))
-        .child(div().min_w(0).max_w(titleWidth).truncate().child(name))
+        .child(div().min_w(0).max_w(titleWidth).truncate().text_ellipsis_middle().child(name))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
         .when(Boolean(state.mark), el => el.child(badge(state)))
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
@@ -506,11 +509,11 @@ export default class Tabs extends View {
     this.syncPanel(space, panel, body, enabled, cx);
     // names: Editor toggles a pane, while Files, Search and Git switch the side panel through togglePanel().
     const toolButton = (id, label, icon, on, click, tip) => h_flex().id(id).h(28).flex_none().items_center().rounded(7)
-      .when(panelLabels, el => el.px(9).gap(6)).when(!panelLabels, el => el.w(TOOL_ICON_WIDTH).justify_center())
+      .when(panelLabels, el => el.px(9).gap(6)).when(!panelLabels, el => el.w(iconWidth).justify_center())
       .accessibility_label(label).when(Boolean(tip) || !panelLabels, el => el.tooltip(tip ?? label))
-      .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
-      .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-      .on_click(click).child(svg(icon).size(14)).when(panelLabels, el => el.child(label));
+      .text_size(12.5).when(on, el => el.bg(t.accent + "20")).text_color(on ? t.accent : t.muted)
+      .cursor_pointer().hover(s => s.bg(on ? t.accent + "30" : t.hover).text_color(on ? t.accent : t.foreground)).on_mouse_down("left", stop)
+      .on_click(click).child(svg(icon).size(panelLabels ? 14 : 16)).when(panelLabels, el => el.child(label));
     const panelButton = ({ id, label, icon }) => {
       const on = panel && !panel.hidden && body?.active === id;
       return toolButton(`panel-${id}`, label, icon, on, (_e, cx) => this.togglePanel(id, cx));
@@ -563,12 +566,14 @@ export default class Tabs extends View {
         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "tabs-names", kind: "popup", width: 250, height: 512, props: { workspaceMenu: true } }))))
+        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "tabs-names", kind: "popup", width: 288, height: 512, props: { workspaceMenu: true } }))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         // names: Editor, then the panels of panels.js.
         .when(panelIcons && editor, el => el.child(toolButton("toggle-editor", "Editor", "mods/workspace-chrome/square-pen.svg", editorOpen,
-          () => this.editorAction(selected, "toggle-editor"), editorOpen ? "Close this tab’s file editor" : "Open this tab’s file editor").mr(EDITOR_GAP)))
+          () => this.editorAction(selected, "toggle-editor"), editorOpen ? "Close this tab’s file editor" : "Open this tab’s file editor"))
+          .child(div().w(editorGap).flex_none().flex().justify_center()
+            .when(editorGap === EDITOR_GAP, gap => gap.child(div().w(1).h(14).bg(t.border)))))
         .when(panelIcons, el => el.children(buttons.map(panelButton)))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))

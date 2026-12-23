@@ -8,16 +8,20 @@ The package folder and mod ID are still `mark-agents-unread`. Existing layouts, 
 
 ## Find an agent
 
+The badge under the task title identifies the machine. Its color matches the device icon in [Spaces](spaces-sidebar.md). The rest of the line gives the task state and project when relevant. Hover for the full label. Hide Names also masks the machine name in the badge and tooltip.
+
+The sidebar and tabs shorten live task titles by removing progress symbols and a repeated project or directory name at the end. Manual names take precedence. When a live agent becomes idle and its program clears the task title, the sidebar can keep its last useful title. Matching rows show their tab or pane numbers. The same label is available to the tabs and [Go To](go-to.md).
+
 The Rainpond status bar shows red **Error**, orange **Waiting**, blue **Working** and green **Done** counts. The sidebar and tabs use the same colors. Gray means idle. Empty counts disappear. Hover to see up to eight agents in each group with workspace, remote machine and time in the current state. A dash means the time is unknown. Click to cycle through the group. A helper without its own pane opens in a peek.
 
 Hover over a remote warning for the connection reason and click to open **Settings → Machines**. The Spaces sidebar supplies the connection check. A successful check clears the warning.
 
-The priority list puts waiting agents above pins. Click the **waiting** or **done** summary next to **Agents** to jump to the next item. The second line shows the device and project, with an action such as **Approval**, **Sign in** or **Reply** when the agent reports one. A general wait shows **Needs you**. Existing Herdr notifications still apply.
+The priority list puts errors first, followed by the oldest waiting requests. Click an **error**, **waiting** or **done** count next to **Agents** to cycle within that category. The short forms are **!**, **W** and **D**. The second line shows the device and project, with an action such as **Approval**, **Sign in** or **Reply** when the agent reports one. A general wait shows **Needs you**. Existing Herdr notifications still apply.
 
-Use the sort button beside **Agents** to switch between **Priority** and **Grouped by space**. Priority groups agents under **Error**, **Waiting**, **Done**, **Working** and **Idle**. Pinned agents come first in either view. Click a group heading to fold or expand it.
+Use the sort button beside **Agents** to switch between **Priority** and **Grouped by space**. Priority groups agents under **Error**, **Waiting**, **Done**, **Working** and **Idle**. Pins follow errors and waiting requests in Priority view and come first in Grouped by space. Click a group heading to fold or expand it.
 
 - **Jump to an agent.** Click its row. Cmd+Alt+1 through Cmd+Alt+9 select the first nine agents in list order. The Windows shortcuts are Alt+Shift+1 through Alt+Shift+9.
-- **Jump to the next agent needing attention.** Cmd+Alt+P (Windows Alt+Shift+P) runs `mark-agents-unread.next-attention`. It steps through waiting agents, then finished and manually unread replies, in the same order as [Go To](go-to.md). Returning from another pane clears the unread mark and keeps your place for the next jump. If the only unread agent is already focused, selecting it again leaves the mark in place. This works with either sidebar arrangement. The command palette calls it **Go to Next Agent Needing Attention**.
+- **Jump to the next agent needing attention.** Cmd+Alt+P (Windows Alt+Shift+P) runs `mark-agents-unread.next-attention`. It steps through errors, waiting agents, then finished and manually unread replies, in the same order as [Go To](go-to.md). Returning from another pane clears the unread mark and keeps your place for the next jump. If the only unread agent is already focused, selecting it again leaves the mark in place. This works with either sidebar arrangement. The command palette calls it **Go to Next Agent Needing Attention**.
 - **Show helpers.** Click the agent's icon or the arrow on its row to fold or expand its helpers. A helper that needs you always shows. Click a helper to open its pane or peek at its terminal.
 - **Pin or unpin.** Click the pin that appears when you hover over a row, or right-click the row and choose **Pin to the top** or **Unpin**. The row moves at once. If the pin can't be saved, the row moves back.
 - **Close an agent.** Hover over the row or right-click it and choose **Close**. This ends its terminal. Close is available for idle agents with a pane, no pin and no unread mark.

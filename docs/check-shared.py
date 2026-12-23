@@ -15,7 +15,7 @@ USAGE_PANEL = (
 COPIES = {
     "project-tab.js": {"tabs-names", "spaces-sidebar"},
     **{name: {"tabs-names", "pane-names", "mark-agents-unread"} for name in ("dev.svg", "research.svg", "writer.svg")},
-    "profile.js": {"tabs-names", "pane-names", "mark-agents-unread", "spaces-sidebar", "hide-names"},
+    "profile.js": {"tabs-names", "pane-names", "mark-agents-unread", "spaces-sidebar", "hide-names", "go-to"},
     **{file: {"agent-usage", "powertools-settings"} for file in USAGE_PANEL},
     "alias.js": {"powertools-settings", "hide-names", "tabs-names", "pane-names", "toast-names", "spaces-sidebar", "mark-agents-unread", "agent-usage", "back-and-forward", "side-names", "machine-stats", "go-to"},
     "fieldkeys.js": {"file-editor", "project-search", "go-to-file", "go-to", "database-explorer"},

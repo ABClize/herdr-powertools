@@ -55,3 +55,79 @@ test("the new menu sorts only installed launchers without reordering the machine
   assert.deepEqual(installedAgents(entries).map(a => a.key), ["codex-dev", "codex-research", "codex-writer", "codex", "pi", "another"]);
   assert.equal(entries[0].key, "pi");
 });
+
+test("task tabs keep meaningful separators and drop only the repeated project and spinner", () => {
+  const title = "⠋ Review | API | secret-project";
+  const term = { report: { title } };
+  assert.equal(describe({ term }).name, "Review | API");
+  assert.equal(describe({ term, tab: { name: title, named: true } }).name, title);
+  assert.equal(describe({ term: { report: { title: "Use | in filters" } } }).name, "Use | in filters");
+});
+
+test("unnamed shell tabs distinguish directories and mask their names and paths", () => {
+  const panes = ["/src", "/src/secret-project/frontend", "/src/secret-project/backend"].map((cwd, tab) =>
+    ({ tab, cwd, program: { shell: true, name: "zsh" } }));
+  const info = hidden => tabInfo(panes, [], project, hidden, "/src", colors);
+  assert.deepEqual(panes.map(p => info(false)({ id: p.tab }).name), ["~", "frontend", "backend"]);
+  const hidden = info(true)({ id: 1 });
+  assert.doesNotMatch(hidden.name + hidden.tip, /frontend|secret-project|\/src/);
+  assert.notEqual(hidden.name, "…");
+});
+
+test("idle tabs keep the last task, never a previous terminal's task or a private label", async () => {
+  const { rememberTasks } = await import("./profile.js");
+  const agent = { ...pane, address: "t1", pane: "p", title: "Build index", space_name: project.name };
+  const terminal = { ...term, created_ms: 20 };
+  const tasks = rememberTasks([agent], [terminal], [agent]);
+  const idle = { ...agent, title: "Codex" };
+  const name = (created_ms, hidden = false) => tabInfo([idle], [{ ...terminal, created_ms }], project,
+    hidden, "/src", colors, tasks)({ id: "a" }).name;
+  assert.equal(name(20), "Build index");
+  assert.notEqual(name(20, true), "Build index");
+  assert.equal(name(21), "Dev");
+  assert.deepEqual(rememberTasks([], [], [], tasks), {});
+});
+
+test("two Dev tabs with the same task are distinguishable without changing their saved names", () => {
+  const panes = ["a", "b"].map(tab => ({ ...pane, tab, title: "Review API", terminal: tab }));
+  const tabs = panes.map((p, i) => ({ id: p.tab, index: i + 1 }));
+  const describe = tabInfo(panes, panes.map(p => ({ ...term, address: p.terminal })),
+    { ...project, tabs }, false, "/src", colors);
+  assert.deepEqual(tabs.map(t => describe(t).name), ["Review API · 1", "Review API · 2"]);
+});
+
+test("the launcher names the destination, routes Open Folder to that machine and keeps Resume local", async () => {
+  const { view } = await import("../../../../docs/tests/mod-view.mjs");
+  const overlays = [], text = [], click = {};
+  const element = () => {
+    let id;
+    const el = new Proxy({}, { get: (_, key) => (a, b) => {
+      if (key === "id") id = a;
+      if (key === "child" && typeof a === "string") text.push(a);
+      if (key === "when" && a) b(el);
+      if (key === "on_click") click[id] = a;
+      return el;
+    } });
+    return el;
+  };
+  const space = { id: "s", active: true, name: "Atlas", machine: "node" };
+  const menu = view(new URL("workspace-menu.js", import.meta.url), {
+    spaces: () => [space], roleKey, roleStyle, props: () => ({}), shared: () => null,
+    div: element, svg: element, h_flex: element, v_flex: element, theme: () => colors,
+    window: () => null, keys: () => [], formatShortcut: () => "", closeOverlay() {},
+    openOverlay: o => overlays.push(o),
+  });
+  menu.spaceId = space.id;
+  menu.agents = [{ key: "codex-dev", name: "Dev", installed: true, run: ["codex-dev"] }];
+  menu.render();
+  assert.ok(text.includes("Atlas") && text.includes("node"));
+  assert.ok(!click.resume);
+  click.folder();
+  assert.equal(overlays.pop().props.pickSpace.on, "node");
+  space.machine = null;
+  menu.render();
+  click.resume();
+  const target = overlays.pop().props;
+  assert.equal(target.menu, "codex-resume");
+  assert.equal(target.target.id, space.id);
+});
